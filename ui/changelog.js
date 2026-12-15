@@ -9,6 +9,18 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.3.1-beta.1",
+    date: "2026-12-15",
+    title: "First test version",
+    changes: [
+      { id: "beta-test", type: "new", title: "Test of test versions",
+        text: "This version only exists to check that test versions work: you chose Beta in the admin panel, the app downloaded this version and restarted. If you can read this, it works! Choose Stable in the admin panel to go back to 0.3.0.",
+        tour: { menu: true, target: "#btnAdmin" } },
+      { id: "github-works", type: "fixed", title: "Updates work now",
+        text: "The app is on GitHub, so updates, test versions and the online tester list now work. When there is no version online yet, the app says so in plain words." },
+    ],
+  },
+  {
     version: "0.3.0",
     date: "2026-12-15",
     title: "Admin panel, test versions and this window",
