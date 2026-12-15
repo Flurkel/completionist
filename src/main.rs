@@ -11,7 +11,7 @@ use steam_tracker::steam::Steam;
 use steam_tracker::release::{self, Feedback, Role, TesterList};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
 use steam_tracker::sync::{self, SyncEvent};
-use steam_tracker::{dashboard, friends, openid, suggest};
+use steam_tracker::{dashboard, friends, openid, suggest, together};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -70,6 +70,7 @@ fn main() {
             refresh_friends,
             friends_for_game,
             compare_friend,
+            play_together,
             get_app_info,
             set_autostart,
             check_update,
@@ -555,6 +556,20 @@ async fn compare_friend(app: AppHandle, steam_id: String) -> Result<Value, Strin
             })
             .collect();
         Ok(json!({ "friend": friend_summary(&friend, &library), "rows": rows }))
+    })
+    .await
+}
+
+/// Multiplayer games for you + these friends: what everyone owns, and what to buy
+/// together. Sends "together-status" messages while it checks the store.
+#[tauri::command]
+async fn play_together(app: AppHandle, steam_ids: Vec<String>) -> Result<together::Together, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let friends = friends::load()?;
+        together::find(&steam, &library, &friends, &steam_ids, &mut |text| {
+            let _ = app.emit("together-status", text);
+        })
     })
     .await
 }

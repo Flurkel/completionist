@@ -859,21 +859,179 @@ function renderFriends() {
   const list = friendsData.friends;
   const open = list.filter(f => !f.private).length;
   $("friendsInfo").textContent = `${list.length} friends · ${open} with public game details · updated ${ago(friendsData.syncedAt)}`;
-  $("friendList").replaceChildren(...(list.length ? list.map(friendCard)
-    : [el("div", { className: "empty", textContent: "Steam says you have no friends on your list (or it is private)." })]));
+  // Forget picked friends who are gone or private now.
+  const ok = new Set(list.filter(f => !f.private).map(f => f.steamId));
+  picked = picked.filter(id => ok.has(id));
+  renderPickList();
+  renderTogether();
 }
 
-function friendCard(f) {
-  const can = !f.private && f.shared > 0;
-  const meta = f.private ? "Game details are private"
-    : `${num(f.games)} games · ${num(f.shared)} with achievements you both own`;
-  return el("div", { className: "friend" + (f.private ? " private" : "") },
+// ---------- Play together (Friends tab) ----------
+const PICK_KEY = "completionist.together";
+let picked = [];          // SteamIDs of the friends in your group
+try { picked = JSON.parse(localStorage.getItem(PICK_KEY)) || []; } catch { picked = []; }
+let together = null;      // { everyone, buy } for the current group
+let togetherFor = "";     // the group `together` belongs to
+let togetherAsk = 0;      // newest request number (older answers are ignored)
+let togetherTimer = null;
+const showAll = { everyone: false, buy: false };
+
+const friendById = id => friendsData?.friends.find(f => f.steamId === id);
+const personName = id => id === D.steamId ? "You" : friendById(id)?.name || "?";
+const personAvatar = id => (id === D.steamId ? D.avatar : friendById(id)?.avatar) || "logo.png";
+
+function renderPickList() {
+  const list = friendsData.friends;
+  const q = $("friendSearch").value.trim().toLowerCase();
+  const shown = q ? list.filter(f => f.name.toLowerCase().includes(q)) : list;
+  $("pickInfo").textContent = picked.length
+    ? `${picked.length} friend${picked.length === 1 ? "" : "s"} picked`
+    : "Click friends to play with";
+  $("pickClear").hidden = !picked.length;
+  $("friendList").replaceChildren(...(shown.length ? shown.map(pickRow)
+    : [el("div", { className: "muted small pick-empty", textContent: list.length ? `No friend called “${$("friendSearch").value.trim()}”.` : "Steam says you have no friends on your list (or it is private)." })]));
+}
+
+function pickRow(f) {
+  const on = picked.includes(f.steamId);
+  const row = el("div", {
+    className: "pick" + (on ? " on" : "") + (f.private ? " private" : ""),
+    title: f.private ? `${f.name}'s game details are private, so we can't see their games.` : on ? "Click to remove from the group" : "Click to add to the group",
+    onclick: () => { if (!f.private) togglePick(f.steamId); },
+  },
+    el("span", { className: "check", textContent: on ? "✓" : "" }),
     el("img", { src: f.avatar || "logo.png", alt: "" }),
     el("div", { className: "info" },
-      el("div", { className: "name", textContent: f.name, title: f.name }),
-      el("div", { className: "meta", textContent: meta })),
-    can ? el("button", { className: "btn small", textContent: "Compare", onclick: () => compareFriend(f) })
-      : el("button", { className: "link small", textContent: "Profile", onclick: () => call("open_profile", { steamId: f.steamId }).catch(() => { }) }));
+      el("div", { className: "name", textContent: f.name }),
+      el("div", { className: "meta", textContent: f.private ? "Game details are private" : `${num(f.games)} games` })));
+  if (!f.private && f.shared > 0) {
+    row.append(el("button", { className: "icon-btn", title: "Compare achievements", "aria-label": `Compare achievements with ${f.name}`,
+      onclick: e => { e.stopPropagation(); compareFriend(f); } }, uiIcon("trophy")));
+  } else if (f.private) {
+    row.append(el("button", { className: "link small", textContent: "Profile",
+      onclick: e => { e.stopPropagation(); call("open_profile", { steamId: f.steamId }).catch(() => { }); } }));
+  }
+  return row;
+}
+
+function togglePick(id) {
+  picked = picked.includes(id) ? picked.filter(x => x !== id) : [...picked, id];
+  try { localStorage.setItem(PICK_KEY, JSON.stringify(picked)); } catch { }
+  showAll.everyone = showAll.buy = false;
+  renderPickList();
+  renderTogether();
+}
+
+$("friendSearch").addEventListener("input", () => friendsData && renderPickList());
+$("friendSearch").addEventListener("keydown", e => {
+  // Enter adds the first friend that matches the search.
+  if (e.key !== "Enter") return;
+  const first = $("friendList").querySelector(".pick:not(.private):not(.on)");
+  if (first) first.click();
+});
+$("pickClear").onclick = () => { picked = []; try { localStorage.setItem(PICK_KEY, "[]"); } catch { } renderPickList(); renderTogether(); };
+$("togetherMode").onchange = () => { showAll.everyone = showAll.buy = false; renderTogetherLists(); };
+
+/** Shows the group and (after a short pause, so quick clicks don't each ask Steam) its games. */
+function renderTogether() {
+  $("togetherIntro").hidden = picked.length > 0;
+  $("togetherView").hidden = picked.length === 0;
+  if (!picked.length) return;
+  $("togetherGroup").replaceChildren(
+    personChip(D.steamId, false),
+    ...picked.map(id => personChip(id, true)));
+  const key = picked.slice().sort().join(",");
+  if (key === togetherFor && together) { renderTogetherLists(); return; }
+  together = null;
+  $("togetherLists").replaceChildren();
+  $("togetherStatus").textContent = "Looking for games you can play together…";
+  clearTimeout(togetherTimer);
+  togetherTimer = setTimeout(() => loadTogether(key), 350);
+}
+
+function personChip(id, removable) {
+  return el("span", { className: "person", title: personName(id) },
+    el("img", { src: personAvatar(id), alt: "" }),
+    el("span", { textContent: personName(id) }),
+    removable ? el("button", { className: "x", title: "Remove from the group", "aria-label": `Remove ${personName(id)}`, textContent: "✕",
+      onclick: () => togglePick(id) }) : null);
+}
+
+async function loadTogether(key) {
+  const ask = ++togetherAsk;
+  try {
+    const res = await invoke("play_together", { steamIds: picked });
+    if (ask !== togetherAsk) return;
+    together = res;
+    togetherFor = key;
+    $("togetherStatus").textContent = "";
+    renderTogetherLists();
+  } catch (e) {
+    if (ask === togetherAsk) $("togetherStatus").textContent = String(e);
+  }
+}
+listen("together-status", ({ payload }) => { if (!together) $("togetherStatus").textContent = payload; });
+
+function renderTogetherLists() {
+  if (!together) return;
+  const mode = $("togetherMode").value;
+  // Steam doesn't say co-op or PvP for some games ("Multi-player" only): show those in both.
+  const fits = g => mode === "all" || (!g.modes.coop && !g.modes.pvp) || (mode === "coop" ? g.modes.coop : g.modes.pvp);
+  const everyone = together.everyone.filter(fits);
+  const buy = together.buy.filter(fits);
+  const size = picked.length + 1;
+  const section = (key, title, sub, list, empty) => {
+    const max = showAll[key] ? list.length : 8;
+    return el("section", { className: "tg-section" },
+      el("div", { className: "section-head" }, el("h2", { textContent: title }), el("span", { className: "muted small", textContent: sub })),
+      list.length
+        ? el("div", { className: "tg-grid" }, ...list.slice(0, max).map(g => togetherCard(g, key === "buy")))
+        : el("div", { className: "empty", textContent: empty }),
+      list.length > max ? el("button", { className: "btn small show-more", textContent: `Show all ${list.length}`,
+        onclick: () => { showAll[key] = true; renderTogetherLists(); } }) : null);
+  };
+  $("togetherLists").replaceChildren(
+    section("everyone", "Everyone has these", "multiplayer games you all own · most played first", everyone,
+      "There is no multiplayer game that all of you own. Look below for one to buy together."),
+    section("buy", "Buy together", "at least half of you have it · free, cheap and much-played games first", buy,
+      size === 2 ? "No multiplayer game that only one of you has." : "No multiplayer game that most of you have."));
+}
+
+function togetherCard(g, isBuy) {
+  const size = g.owners.length + g.missing.length;
+  const mine = byId.get(g.appid);
+  const c = cover(mine || { id: g.appid, img: g.image, name: g.name }, "cover");
+  if (isBuy && g.price) c.append(el("span", { className: "pct price" + (g.cheap ? " cheap" : ""), textContent: g.price }));
+  const hours = id => {
+    const m = g.minutes[id] || 0;
+    return m === 0 ? "never played" : m < 60 ? "< 1 h" : `${num(Math.round(m / 60))} h`;
+  };
+  const people = el("div", { className: "tg-people" },
+    ...g.owners.map(id => el("span", { className: "tg-who", title: `${personName(id)}: ${hours(id)}` },
+      el("img", { src: personAvatar(id), alt: "" }), el("small", { textContent: hours(id).replace("never played", "0 h") }))),
+    ...g.missing.map(id => el("span", { className: "tg-who missing", title: `${personName(id)} doesn't have it` },
+      el("img", { src: personAvatar(id), alt: "" }), el("small", { textContent: "needs it" }))));
+  const remote = g.modes.labels.includes("Remote Play Together");
+  let note = null;
+  if (isBuy) {
+    const names = g.missing.map(personName);
+    const who = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+    note = el("div", { className: "meta" },
+      el("b", { textContent: `${g.owners.length} of ${size} have it. ` }),
+      g.free ? `Free: ${who} can just download it.` : `${who} need${g.missing.length === 1 && g.missing[0] !== D.steamId ? "s" : ""} to buy it.`,
+      remote && !g.free ? " With Remote Play Together, only one of you needs it." : "");
+  }
+  return el("div", { className: "gcard together-card" + (mine ? " clickable" : ""), onclick: mine ? () => openGame(g.appid) : null },
+    c,
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: g.name, title: g.name }),
+      el("div", { className: "tags" }, ...g.modes.labels.map(t => el("span", { textContent: t }))),
+      note,
+      g.reviewCount ? el("div", { className: "meta", textContent: `${Math.round(g.reviewPercent)}% positive (${num(g.reviewCount)} reviews)` }) : null,
+      el("div", { className: "row-between" },
+        people,
+        el("button", { className: "btn small ghost", textContent: "Store",
+          onclick: e => { e.stopPropagation(); call("open_store_page", { appid: g.appid }).catch(() => { }); } }))));
 }
 
 async function loadFriends() {

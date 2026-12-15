@@ -76,6 +76,16 @@ enum Command {
     /// Look for games to buy and print them as JSON (for testing; needs the internet)
     #[command(hide = true)]
     SuggestJson,
+    /// "Play together" for you + friends (from data/friends.json), as JSON (for testing)
+    #[command(hide = true)]
+    TogetherJson {
+        /// Friends' SteamIDs, comma separated
+        #[arg(long, value_delimiter = ',')]
+        with: Vec<String>,
+        /// Or: the first N friends with public game details
+        #[arg(long)]
+        first: Option<usize>,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -144,6 +154,17 @@ fn run(command: Command) -> Result<(), String> {
             let steam = steam::Steam::new(key)?;
             let library = store::require_library()?;
             let found = suggest::find(&steam, &library, &mut |text| eprintln!("{text}"))?;
+            println!("{}", serde_json::to_string(&found).map_err(|e| e.to_string())?);
+        }
+        Command::TogetherJson { mut with, first } => {
+            let (key, _) = read_settings()?;
+            let steam = steam::Steam::new(key)?;
+            let library = store::require_library()?;
+            let friends = steam_tracker::friends::load()?;
+            if let Some(n) = first {
+                with = friends.friends.iter().filter(|f| !f.private).take(n).map(|f| f.steam_id.clone()).collect();
+            }
+            let found = steam_tracker::together::find(&steam, &library, &friends, &with, &mut |text| eprintln!("{text}"))?;
             println!("{}", serde_json::to_string(&found).map_err(|e| e.to_string())?);
         }
     }

@@ -9,6 +9,31 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.4.0-beta.1",
+    date: "2026-12-16",
+    title: "Play together with your friends",
+    changes: [
+      { id: "play-together", type: "new", title: "Play together",
+        text: "The Friends tab now starts with Play together. Click as many friends as you want on the left. You see the multiplayer games you ALL own, with how many hours each of you played, most played first. Single-player games are never shown.",
+        tour: { tab: "friends", target: ".friend-pick" } },
+      { id: "buy-together", type: "new", title: "Buy together",
+        text: "Below that: multiplayer games at least half of the group already has. It shows who still needs the game and what it costs. Free games, cheap games (10 or less) and games the owners really play come first, so it's easy to pick one everybody can join.",
+        tour: { tab: "friends", target: ".friend-pick" } },
+      { id: "friend-search", type: "new", title: "Search friends",
+        text: "Type a name above your friends list to find someone fast. Press Enter to add the first match to your group.",
+        tour: { tab: "friends", target: "#friendSearch" } },
+      { id: "coop-pvp", type: "new", title: "Co-op or PvP",
+        text: "Choose “Co-op” (same team) or “PvP” (against each other) at the top right of Play together. Every game also shows how you can play it: online co-op, online PvP, split screen, Remote Play Together." },
+      { id: "compare-moved", type: "changed", title: "Compare achievements moved",
+        text: "Comparing achievements with a friend still works: click the trophy button next to their name.",
+        tour: { tab: "friends", target: ".pick .icon-btn" } },
+      { id: "store-only", type: "problem", title: "Some games can be missing",
+        text: "The app asks the Steam store if a game is multiplayer. Games that are no longer sold on Steam can't be checked, so they are left out. Free games only count as owned once someone started them." },
+      { id: "cheap-currency", type: "problem", title: "“Cheap” means 10 or less",
+        text: "A game is marked cheap at 10 or less in your own currency. That works for euros, dollars and pounds, but not for currencies with big numbers (like yen)." },
+    ],
+  },
+  {
     version: "0.3.1-beta.1",
     date: "2026-12-16",
     title: "First test version: icons instead of emoji, shorter notes",

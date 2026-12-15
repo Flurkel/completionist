@@ -521,6 +521,9 @@ pub struct StoreTag {
 pub struct StoreCategories {
     #[serde(default)]
     pub feature_categoryids: Vec<u32>,
+    /// Single-player (2), multi-player (1), co-op, PvP, split screen, ... (see together.rs).
+    #[serde(default)]
+    pub supported_player_categoryids: Vec<u32>,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
@@ -567,6 +570,11 @@ impl StoreItem {
             Some(StoreAssets { asset_url_format: Some(format), header: Some(header) }) => asset_url(format, header),
             _ => String::new(),
         }
+    }
+
+    /// The price in cents (None when free or not for sale).
+    pub fn price_cents(&self) -> Option<u64> {
+        self.best_purchase_option.as_ref()?.final_price_in_cents.as_ref()?.parse().ok()
     }
 
     pub fn price_text(&self) -> String {

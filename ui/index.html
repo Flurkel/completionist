@@ -213,8 +213,8 @@
     <!-- FRIENDS -->
     <section id="tab-friends" class="tab hidden">
       <div class="panel intro" id="friendsIntro">
-        <h2>Compare with your friends</h2>
-        <p class="muted">See how your Steam friends are doing in the games you both own. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
+        <h2>Play together with your friends</h2>
+        <p class="muted">Pick some friends and see which multiplayer games you all have, and which cheap ones to buy so everyone can join. You can also compare achievements. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
         <div class="row">
           <button class="btn primary" id="btnLoadFriends">Load my friends</button>
           <button class="btn" id="btnPrivacy">Open my Steam privacy settings</button>
@@ -227,11 +227,40 @@
           <span class="spacer"></span>
           <button class="btn small" id="btnReloadFriends">↻ Reload friends</button>
         </div>
-        <div class="friend-grid" id="friendList"></div>
+        <div class="together">
+          <aside class="panel friend-pick">
+            <input type="search" id="friendSearch" placeholder="Search friends" autocomplete="off" spellcheck="false">
+            <div class="pick-info">
+              <span class="muted small" id="pickInfo"></span>
+              <button class="link small" id="pickClear" hidden>Clear</button>
+            </div>
+            <div class="pick-list" id="friendList"></div>
+          </aside>
+          <div class="together-main">
+            <div class="panel intro" id="togetherIntro">
+              <h3>Who do you want to play with?</h3>
+              <p class="muted">Pick one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
+              <p class="muted small">Want to compare achievements with a friend? Click the trophy button next to their name.</p>
+            </div>
+            <div id="togetherView" hidden>
+              <div class="together-head">
+                <div class="group" id="togetherGroup"></div>
+                <span class="spacer"></span>
+                <select id="togetherMode" title="Kind of game">
+                  <option value="all">All multiplayer games</option>
+                  <option value="coop">Co-op (play on the same team)</option>
+                  <option value="pvp">PvP (play against each other)</option>
+                </select>
+              </div>
+              <p class="muted small" id="togetherStatus"></p>
+              <div id="togetherLists"></div>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="compareView" hidden>
         <div class="tools">
-          <button class="btn small" id="btnCompareBack">← All friends</button>
+          <button class="btn small" id="btnCompareBack">← Back to play together</button>
           <span class="muted small" id="compareStatus"></span>
         </div>
         <div class="compare-head" id="compareHead"></div>
