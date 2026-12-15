@@ -1,0 +1,273 @@
+//! Calculations: overall progress, what to play next, and the weekday/weekend plan.
+
+use crate::store::{Game, Lengths, Library};
+
+pub struct Progress {
+    pub total_games: usize,
+    pub played_games: usize,
+    pub with_achievements: usize,
+    /// Games with achievements where you unlocked at least one.
+    pub started: usize,
+    pub perfect: usize,
+    /// Average completion of started games (the same way Steam calculates it).
+    pub average_completion: f64,
+    pub achievements_unlocked: usize,
+    pub achievements_total: usize,
+    pub total_minutes: u64,
+    /// Games with achievements, grouped: 0%, 1-49%, 50-89%, 90-99%, 100%.
+    pub buckets: [usize; 5],
+    /// Games whose achievements could not be loaded yet.
+    pub not_loaded: usize,
+}
+
+/// The games that count: everything except the games you hid.
+pub fn visible(library: &Library) -> impl Iterator<Item = &Game> {
+    library.games.iter().filter(|g| !g.hidden)
+}
+
+pub fn progress(library: &Library) -> Progress {
+    let games: Vec<&Game> = visible(library).collect();
+    let with: Vec<&Game> = games.iter().copied().filter(|g| g.has_achievements()).collect();
+    let started: Vec<&&Game> = with.iter().filter(|g| g.unlocked() > 0).collect();
+
+    let mut buckets = [0; 5];
+    for g in &with {
+        let pct = g.completion() * 100.0;
+        let i = if g.unlocked() == 0 {
+            0
+        } else if g.is_perfect() {
+            4
+        } else if pct >= 90.0 {
+            3
+        } else if pct >= 50.0 {
+            2
+        } else {
+            1
+        };
+        buckets[i] += 1;
+    }
+
+    Progress {
+        total_games: games.len(),
+        played_games: games.iter().filter(|g| g.playtime_minutes > 0).count(),
+        with_achievements: with.len(),
+        started: started.len(),
+        perfect: buckets[4],
+        average_completion: if started.is_empty() {
+            0.0
+        } else {
+            started.iter().map(|g| g.completion()).sum::<f64>() / started.len() as f64
+        },
+        achievements_unlocked: with.iter().map(|g| g.unlocked()).sum(),
+        achievements_total: with.iter().map(|g| g.total()).sum(),
+        total_minutes: games.iter().map(|g| g.playtime_minutes).sum(),
+        buckets,
+        not_loaded: games.iter().filter(|g| g.achievements.is_none()).count(),
+    }
+}
+
+/// How hard it is to get 100% in a game, from 1 (very easy) to 10 (very hard).
+///
+/// Based on Steam's worldwide stats: for every achievement, the % of all players who have it.
+/// To get 100% you need every achievement, so the score follows the rarest one
+/// (on a log scale: 50% ≈ 2, 10% = 4, 1% = 7, 0.1% = 10), plus up to +1 for very long
+/// achievement lists (grind). `None` when Steam has no stats for most achievements.
+/// Achievements you marked as impossible are left out.
+pub fn difficulty(game: &Game) -> Option<f64> {
+    rate(game.counted().map(|a| a.global_percent))
+}
+
+/// The same rating, but only for the achievements you still need.
+pub fn difficulty_left(game: &Game) -> Option<f64> {
+    rate(game.counted().filter(|a| !a.unlocked).map(|a| a.global_percent))
+}
+
+/// The rating for a list of global unlock percentages (also used for store games).
+pub fn rate(percents: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+    let all: Vec<Option<f64>> = percents.collect();
+    let known: Vec<f64> = all.iter().flatten().copied().collect();
+    // Only rate when we know (almost) every achievement.
+    if known.is_empty() || (known.len() as f64) < all.len() as f64 * 0.8 {
+        return None;
+    }
+    // To get 100% you need ALL achievements, so the rarest one decides how hard it is.
+    let rarest = known.iter().copied().fold(f64::INFINITY, f64::min);
+    let base = rarity_score(rarest);
+    let grind = ((all.len() as f64 - 50.0) / 150.0).clamp(0.0, 1.0);
+    Some(((base + grind).clamp(1.0, 10.0) * 10.0).round() / 10.0)
+}
+
+/// 100% of players → 1, 10% → 4, 1% → 7, 0.1% or less → 10.
+fn rarity_score(percent: f64) -> f64 {
+    let p = percent.clamp(0.1, 100.0);
+    (1.0 + 9.0 * (2.0 - p.log10()) / 3.0).clamp(1.0, 10.0)
+}
+
+pub fn difficulty_label(score: f64) -> &'static str {
+    match score {
+        s if s <= 2.5 => "Very easy",
+        s if s <= 4.5 => "Easy",
+        s if s <= 6.5 => "Medium",
+        s if s <= 8.5 => "Hard",
+        _ => "Very hard",
+    }
+}
+
+pub struct Recommendation<'a> {
+    pub game: &'a Game,
+    pub score: f64,
+}
+
+/// Picks unfinished games that look easiest to finish:
+/// high completion, few achievements left, and the ones left are not too rare.
+pub fn recommend(library: &Library) -> Vec<Recommendation<'_>> {
+    let mut list: Vec<Recommendation> = visible(library)
+        .filter(|g| g.has_achievements() && !g.is_perfect())
+        .map(|game| Recommendation { game, score: score(game) })
+        .collect();
+    list.sort_by(|a, b| b.score.total_cmp(&a.score));
+    list
+}
+
+fn score(game: &Game) -> f64 {
+    let completion = game.completion() * 100.0; // 0-100
+    // "Ease": the average global unlock % of the achievements you still need.
+    let percents: Vec<f64> = game.counted().filter(|a| !a.unlocked).filter_map(|a| a.global_percent).collect();
+    let ease = if percents.is_empty() {
+        25.0
+    } else {
+        percents.iter().sum::<f64>() / percents.len() as f64
+    };
+    let left_penalty = game.remaining().min(50) as f64 * 0.5;
+    let rare_penalty = match game.rarest_left() {
+        Some(p) if p < 1.0 => 15.0,
+        Some(p) if p < 5.0 => 5.0,
+        _ => 0.0,
+    };
+    0.6 * completion + 0.4 * ease - left_penalty - rare_penalty
+}
+
+pub struct PlanEntry<'a> {
+    pub game: &'a Game,
+    /// Hours to 100% (from game_lengths.json).
+    pub length_hours: f64,
+    /// Estimated hours still needed.
+    pub remaining_hours: f64,
+}
+
+pub struct Plan<'a> {
+    pub weekday: Vec<PlanEntry<'a>>,
+    pub weekend: Vec<PlanEntry<'a>>,
+    /// Unfinished games without a length yet, best candidates first.
+    pub unknown: Vec<&'a Game>,
+}
+
+/// Remaining time = length x the part of the achievements you still need.
+pub fn remaining_hours(game: &Game, length_hours: f64) -> f64 {
+    if game.is_perfect() {
+        return 0.0;
+    }
+    (length_hours * (1.0 - game.completion())).max(0.5)
+}
+
+pub fn plan<'a>(library: &'a Library, lengths: &Lengths, weekday_max: f64) -> Plan<'a> {
+    let mut plan = Plan { weekday: Vec::new(), weekend: Vec::new(), unknown: Vec::new() };
+    for rec in recommend(library) {
+        let game = rec.game;
+        match lengths.get(&game.appid) {
+            Some(len) => {
+                let entry = PlanEntry {
+                    game,
+                    length_hours: len.hours,
+                    remaining_hours: remaining_hours(game, len.hours),
+                };
+                if entry.remaining_hours <= weekday_max {
+                    plan.weekday.push(entry);
+                } else {
+                    plan.weekend.push(entry);
+                }
+            }
+            None => plan.unknown.push(game),
+        }
+    }
+    plan.weekday.sort_by(|a, b| a.remaining_hours.total_cmp(&b.remaining_hours));
+    plan.weekend.sort_by(|a, b| a.remaining_hours.total_cmp(&b.remaining_hours));
+    plan
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Achievement;
+
+    fn game(percents: &[(f64, bool)]) -> Game {
+        Game {
+            appid: 1,
+            name: "Test".into(),
+            playtime_minutes: 0,
+            last_played: 0,
+            achievements: Some(
+                percents
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(p, unlocked))| Achievement {
+                        api_name: format!("A{i}"),
+                        name: format!("A{i}"),
+                        description: String::new(),
+                        unlocked,
+                        unlock_time: 0,
+                        global_percent: Some(p),
+                        icon: String::new(),
+                        icon_gray: String::new(),
+                        impossible: false,
+                    })
+                    .collect(),
+            ),
+            stale: false,
+            image: String::new(),
+            rarity_loaded: true,
+            schema_loaded: true,
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn rarity_scale() {
+        assert!((rarity_score(100.0) - 1.0).abs() < 1e-9);
+        assert!((rarity_score(10.0) - 4.0).abs() < 1e-9);
+        assert!((rarity_score(1.0) - 7.0).abs() < 1e-9);
+        assert!((rarity_score(0.1) - 10.0).abs() < 1e-9);
+        assert!((rarity_score(0.0) - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn easy_and_hard_games() {
+        let easy = game(&[(80.0, true), (70.0, true), (60.0, false)]);
+        let hard = game(&[(80.0, true), (5.0, false), (0.2, false)]);
+        let d_easy = difficulty(&easy).unwrap();
+        let d_hard = difficulty(&hard).unwrap();
+        assert!(d_easy < 2.5, "easy was {d_easy}");
+        assert!(d_hard > 7.5, "hard was {d_hard}");
+        assert_eq!(difficulty_label(d_easy), "Very easy");
+        // Only the 60% achievement is left, so what's left is very easy.
+        assert!(difficulty_left(&easy).unwrap() < 2.5);
+    }
+
+    #[test]
+    fn no_rating_without_stats() {
+        let mut g = game(&[(50.0, false), (50.0, false)]);
+        for a in g.achievements.as_mut().unwrap() {
+            a.global_percent = None;
+        }
+        assert_eq!(difficulty(&g), None);
+        assert_eq!(difficulty(&game(&[])), None);
+    }
+
+    #[test]
+    fn grind_adds_a_little() {
+        let few = game(&[(30.0, false); 10]);
+        let many = game(&[(30.0, false); 200]);
+        let diff = difficulty(&many).unwrap() - difficulty(&few).unwrap();
+        assert!((diff - 1.0).abs() < 0.11, "diff was {diff}");
+    }
+}

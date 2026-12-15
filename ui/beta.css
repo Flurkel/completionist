@@ -1,0 +1,94 @@
+/* Completionist — admin panel, What's new, tour, update button, beta badge. */
+
+/* ---------- Top bar ---------- */
+.beta-badge {
+  font-size: 10.5px; font-weight: 800; letter-spacing: .06em; padding: 2px 7px; border-radius: 6px;
+  background: var(--warn); color: #1a1205; margin-left: 2px;
+}
+.update-pill { background: var(--accent); border-color: var(--accent); color: var(--on-accent); white-space: nowrap; }
+.update-pill:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+/* ---------- Shared ---------- */
+.role-chip {
+  display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 10px;
+  vertical-align: 3px; margin-left: 6px; background: var(--panel2); color: var(--muted);
+}
+.role-chip.r-creator { background: var(--warn); color: #1a1205; }
+.role-chip.r-admin { background: color-mix(in srgb, var(--blue) 25%, var(--panel2)); color: var(--blue); }
+.role-chip.r-tester { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); color: var(--accent-text); }
+.notice-box {
+  margin: 4px 0 8px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--line)); color: var(--text);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+
+/* ---------- What's new ---------- */
+dialog.news-dlg { width: min(720px, 94vw); }
+.news-versions { display: flex; gap: 6px; padding: 0 24px 10px; flex-wrap: wrap; flex: none; }
+.news-versions button {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 3px 12px;
+  font-size: 12.5px; color: var(--muted);
+}
+.news-versions button.on { border-color: var(--accent); color: var(--text); }
+.news-title { padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.news-title h3 { font-size: 17px; margin: 0 0 2px; }
+.news-group { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.news-group.t-problem { color: var(--warn); }
+.change {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: start;
+  padding: 10px 12px; margin-bottom: 6px; border-radius: var(--radius-sm); background: var(--panel2);
+  border-left: 3px solid var(--line);
+}
+.change.t-new { border-left-color: var(--accent); }
+.change.t-better { border-left-color: var(--blue); }
+.change.t-fixed { border-left-color: #9bd46c; }
+.change.t-problem, .change.t-removed { border-left-color: var(--warn); }
+.change .title { font-weight: 600; }
+.change .desc { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.change .feedback { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.vote {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px; font-size: 14px;
+  filter: grayscale(1); opacity: .7;
+}
+.vote:hover { opacity: 1; filter: none; }
+.vote.on { filter: none; opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+.change .note {
+  grid-column: 1 / -1; width: 100%; resize: vertical; font: inherit; font-size: 13px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 9px; margin-top: 4px;
+}
+.change .note:focus { outline: none; border-color: var(--accent); }
+
+/* ---------- Admin panel ---------- */
+dialog.admin-dlg { width: min(680px, 94vw); }
+.admin-dlg .set-body section:first-of-type { border-top: none; }
+.admin-dlg section > p { margin: 0 0 8px; }
+.admin-update { align-items: center; flex-wrap: wrap; }
+.people { display: flex; flex-direction: column; gap: 4px; }
+.person { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--panel2); border-radius: var(--radius-sm); }
+.person .role-chip { margin: 0; vertical-align: 0; }
+.person .spacer { flex: 1; }
+.admin-dlg .row select { flex: none; }
+.save-row { align-items: center; }
+
+/* ---------- Tour ---------- */
+dialog.tour-dlg {
+  zoom: 1; position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: none; border-radius: 0; background: transparent; overflow: hidden;
+}
+dialog.tour-dlg[open] { display: block; }
+dialog.tour-dlg::backdrop { background: transparent; backdrop-filter: none; }
+.tour-hole {
+  position: fixed; border-radius: var(--radius-md); pointer-events: none;
+  box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(0, 0, 0, .58);
+  transition: left .2s, top .2s, width .2s, height .2s;
+}
+.tour-hole[hidden] { display: block !important; width: 0; height: 0; left: 50%; top: 50%; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .58); }
+.tour-pop {
+  position: fixed; width: min(360px, 90vw); padding: 14px 16px 12px; border-radius: var(--radius-md);
+  background: var(--panel); border: 1px solid var(--hover-line); box-shadow: 0 14px 40px var(--shadow);
+  font-size: calc(14px * var(--zoom));
+}
+.tour-pop h3 { margin: 2px 0 6px; font-size: 1.1em; }
+.tour-pop p { margin: 0 0 12px; color: var(--muted); line-height: 1.45; }
+.tour-buttons { display: flex; gap: 6px; align-items: center; }
+.tour-buttons .spacer { flex: 1; }

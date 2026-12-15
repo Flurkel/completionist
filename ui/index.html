@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Completionist</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="difficulty.css">
+<link rel="stylesheet" href="features.css">
+<link rel="stylesheet" href="beta.css">
+<script src="settings.js"></script>
+</head>
+<body>
+
+<!-- ============ SETUP (first time) ============ -->
+<div id="setup" class="screen hidden">
+  <div class="setup-card">
+    <button class="btn ghost gear-btn setup-gear" id="btnSettingsSetup" title="Settings" aria-label="Settings"></button>
+    <div class="brand big"><img src="logo.png" alt=""><span>Completionist</span></div>
+    <p class="lead">See all your Steam achievements, and find the fastest road to 100%.</p>
+
+    <div class="step" id="step1">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h3>Connect your Steam account</h3>
+        <div id="step1-todo">
+          <p class="muted">You log in on Steam's own website. This app never sees your password.</p>
+          <button class="btn steam" id="btnSignIn">Sign in with Steam</button>
+          <p class="muted small" id="signInWait" hidden>Finish signing in, in your browser… then come back here.</p>
+          <button class="link" id="btnShowLink">Or paste your profile link instead</button>
+          <div class="row" id="linkRow" hidden>
+            <input id="profileLink" placeholder="https://steamcommunity.com/id/yourname">
+            <button class="btn" id="btnSaveLink">Use this</button>
+          </div>
+        </div>
+        <p class="done" id="step1-done" hidden>✓ Steam account connected</p>
+      </div>
+    </div>
+
+    <div class="step" id="step2">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h3>Add your free Steam API key</h3>
+        <div id="step2-todo">
+          <p class="muted">Steam needs a key so the app can read your achievements. You only do this once.</p>
+          <ol class="howto">
+            <li><button class="link" id="btnKeyPage">Open the Steam key page</button> (it opens in your browser)</li>
+            <li>At <b>Domain Name</b>, type <code>localhost</code></li>
+            <li>Tick the box to agree, then click <b>Register</b></li>
+            <li>Copy the key and paste it here:</li>
+          </ol>
+          <div class="row">
+            <input id="apiKey" placeholder="Paste your key here" spellcheck="false" autocomplete="off">
+            <button class="btn" id="btnSaveKey">Save key</button>
+          </div>
+          <p class="muted small">The key is saved only on this computer. Steam gives keys to accounts that have spent at least $5 in the Steam store.</p>
+        </div>
+        <p class="done" id="step2-done" hidden>✓ Key saved</p>
+      </div>
+    </div>
+
+    <div class="step" id="step3">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h3>Load your games</h3>
+        <p class="muted">The first time takes a minute or two. Make sure your Steam profile and <b>Game details</b> are set to Public.</p>
+        <button class="btn primary" id="btnFirstSync" disabled>Load my games</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ LOADING (first sync) ============ -->
+<div id="loading" class="screen hidden">
+  <div class="loading-box">
+    <div class="brand big"><img src="logo.png" alt=""><span>Completionist</span></div>
+    <p id="loadStatus">Starting…</p>
+    <div class="bar big"><div id="loadBar"></div></div>
+    <p class="muted small" id="loadCount"></p>
+  </div>
+</div>
+
+<!-- ============ MAIN APP ============ -->
+<div id="main" class="hidden">
+  <header class="topbar">
+    <div class="brand"><img src="logo.png" alt=""><span>Completionist</span><span class="beta-badge" id="betaBadge" hidden title="You are using a test version">BETA</span></div>
+    <nav class="tabs">
+      <button data-tab="overview" class="active">Overview</button>
+      <button data-tab="progress">Progress</button>
+      <button data-tab="plan">Plan</button>
+      <button data-tab="games">All games</button>
+      <button data-tab="friends">Friends</button>
+      <button data-tab="discover">Discover</button>
+    </nav>
+    <div class="spacer"></div>
+    <button class="btn small update-pill" id="updatePill" hidden></button>
+    <span class="sync-info muted small" id="syncInfo"></span>
+    <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
+    <button class="btn ghost" id="btnRefresh" title="Load new achievements from Steam">↻ Refresh</button>
+    <div class="profile" id="profileBtn" tabindex="0">
+      <img id="avatar" alt="">
+      <span id="persona"></span>
+      <span class="caret">▾</span>
+      <div class="menu" id="profileMenu">
+        <button id="btnAdmin" hidden>🛠 Admin panel</button>
+        <button id="btnWhatsNew">What's new</button>
+        <button id="btnSettingsMenu">Settings</button>
+        <button id="btnFullSync">Reload all games</button>
+        <button id="btnSignOut">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="tab">
+      <div class="cards" id="cards"></div>
+      <div class="section-head goals-head">
+        <h2>Goals</h2>
+        <span class="muted">Something to aim for. Add a new game as a reward!</span>
+        <span class="spacer"></span>
+        <button class="btn small" id="btnAddGoal">+ Add goal</button>
+      </div>
+      <div class="goals" id="goalList"></div>
+      <div class="panel" style="margin-top:24px">
+        <div class="panel-head"><h2>Games by completion</h2><span class="muted small" id="distNote"></span></div>
+        <div class="dist" id="dist"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="section-head">
+        <h2>Play next</h2>
+        <span class="muted">Unfinished games that look easiest to finish</span>
+      </div>
+      <div class="grid" id="nextList"></div>
+      <p class="notice" id="syncNotice" hidden></p>
+    </section>
+
+    <!-- PROGRESS -->
+    <section id="tab-progress" class="tab hidden">
+      <div class="cards five" id="histCards"></div>
+      <div class="panel">
+        <div class="panel-head"><h2>Achievements per month</h2><span class="muted small" id="chartNote"></span></div>
+        <div class="chart" id="monthChart"></div>
+        <details class="chart-table">
+          <summary>Show as table</summary>
+          <table>
+            <thead><tr><th>Month</th><th class="num">Achievements</th><th class="num">Games to 100%</th></tr></thead>
+            <tbody id="monthTable"></tbody>
+          </table>
+        </details>
+      </div>
+      <div class="section-head">
+        <h2>Recently unlocked</h2>
+        <span class="muted">Your newest achievements · % = players who have it</span>
+      </div>
+      <div class="panel flush" id="recentList"></div>
+    </section>
+
+    <!-- PLAN -->
+    <section id="tab-plan" class="tab hidden">
+      <div class="panel plan-settings">
+        <span>Weekday games have at most</span>
+        <input type="number" id="weekdayMax" min="0.5" step="0.5">
+        <span>hours left. Longer games are weekend games.</span>
+      </div>
+      <div class="cols">
+        <div>
+          <div class="section-head"><h2>Weekday games</h2><span class="muted">short, quickest first</span></div>
+          <div class="list" id="weekdayList"></div>
+        </div>
+        <div>
+          <div class="section-head"><h2>Weekend games</h2><span class="muted">longer, quickest first</span></div>
+          <div class="list" id="weekendList"></div>
+        </div>
+      </div>
+      <div class="section-head">
+        <h2>Add game lengths</h2>
+        <span class="muted">Steam doesn't know how long games take. Add the hours to 100% (the "Completionist" time on HowLongToBeat).</span>
+      </div>
+      <div class="panel flush" id="noLengthList"></div>
+    </section>
+
+    <!-- ALL GAMES -->
+    <section id="tab-games" class="tab hidden">
+      <div class="tools">
+        <input id="search" placeholder="Search your games…">
+        <select id="filter">
+          <option value="ach">With achievements</option>
+          <option value="todo">Unfinished</option>
+          <option value="perfect">100% done</option>
+          <option value="easy">Easy to 100% (unfinished)</option>
+          <option value="all">All games</option>
+          <option value="hidden">Hidden games</option>
+        </select>
+        <span class="muted small" id="gameCount"></span>
+      </div>
+      <div class="panel flush table-wrap">
+        <table>
+          <thead><tr>
+            <th data-sort="name">Game</th>
+            <th data-sort="minutes" class="num">Playtime</th>
+            <th data-sort="pct">Completion</th>
+            <th data-sort="difficulty" title="How hard it is to get 100% (1 = very easy, 10 = very hard)">Difficulty</th>
+            <th data-sort="left" class="num">Time left</th>
+            <th data-sort="rarestLeft" class="num" title="How many players have your hardest missing achievement">Rarest left</th>
+            <th data-sort="lastPlayed" class="num">Last played</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FRIENDS -->
+    <section id="tab-friends" class="tab hidden">
+      <div class="panel intro" id="friendsIntro">
+        <h2>Compare with your friends</h2>
+        <p class="muted">See how your Steam friends are doing in the games you both own. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
+        <div class="row">
+          <button class="btn primary" id="btnLoadFriends">Load my friends</button>
+          <button class="btn" id="btnPrivacy">Open my Steam privacy settings</button>
+        </div>
+        <p class="muted small" id="friendsStatus"></p>
+      </div>
+      <div id="friendsMain" hidden>
+        <div class="tools">
+          <span class="muted small" id="friendsInfo"></span>
+          <span class="spacer"></span>
+          <button class="btn small" id="btnReloadFriends">↻ Reload friends</button>
+        </div>
+        <div class="friend-grid" id="friendList"></div>
+      </div>
+      <div id="compareView" hidden>
+        <div class="tools">
+          <button class="btn small" id="btnCompareBack">← All friends</button>
+          <span class="muted small" id="compareStatus"></span>
+        </div>
+        <div class="compare-head" id="compareHead"></div>
+        <div class="cards" id="compareCards"></div>
+        <div class="tools">
+          <select id="compareSort">
+            <option value="behind">Where they are ahead first</option>
+            <option value="ahead">Where you are ahead first</option>
+            <option value="name">By name</option>
+          </select>
+        </div>
+        <div class="panel flush" id="compareList"></div>
+      </div>
+    </section>
+
+    <!-- DISCOVER -->
+    <section id="tab-discover" class="tab hidden">
+      <div class="panel intro">
+        <h2>Games you might like</h2>
+        <p class="muted">Games that look like the ones you play most, with achievements, good reviews and not too hard to 100%. Tip: finish one of your own games first and make the new game your reward.</p>
+        <div class="row">
+          <button class="btn primary" id="btnFindGames">Find games for me</button>
+          <span class="muted small discover-status" id="discoverStatus"></span>
+        </div>
+      </div>
+      <div class="grid suggest-grid" id="suggestList"></div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ GAME DETAILS ============ -->
+<dialog id="gameDialog">
+  <div class="dlg-banner" id="dlgBanner">
+    <button class="dlg-close" id="dlgClose" title="Close">✕</button>
+  </div>
+  <div class="dlg-body" id="dlgBody"></div>
+</dialog>
+
+<!-- ============ NEW GOAL ============ -->
+<dialog id="goalDialog" class="goal-dlg">
+  <div class="set-head">
+    <h2 id="goalDlgTitle">New goal</h2>
+    <button class="dlg-close" data-close title="Close">✕</button>
+  </div>
+  <div class="set-body">
+    <div class="reward-box" id="goalRewardBox" hidden></div>
+    <section id="goalTypeRow">
+      <div class="seg" id="goalType"></div>
+    </section>
+    <section id="goalCountRow">
+      <div class="goal-form">
+        <span id="goalVerb">Unlock</span>
+        <input type="number" id="goalCount" min="1" step="1" value="30">
+        <span id="goalUnit">achievements</span>
+        <select id="goalPeriod">
+          <option value="week">this week</option>
+          <option value="month" selected>this month</option>
+          <option value="year">this year</option>
+        </select>
+      </div>
+    </section>
+    <section id="goalGameRow">
+      <input id="goalSearch" placeholder="Search your unfinished games…">
+      <div class="pick-list" id="goalGames"></div>
+    </section>
+  </div>
+  <div class="set-foot">
+    <button class="btn" data-close>Cancel</button>
+    <span class="spacer"></span>
+    <button class="btn primary" id="goalSave">Add goal</button>
+  </div>
+</dialog>
+
+<!-- ============ WHAT'S NEW ============ -->
+<dialog id="newsDlg" class="news-dlg">
+  <div class="set-head">
+    <h2>What's new</h2>
+    <button class="dlg-close" data-close title="Close">✕</button>
+  </div>
+  <div class="news-versions" id="newsVersions"></div>
+  <div class="set-body" id="newsBody"></div>
+  <div class="set-foot">
+    <button class="btn" id="newsCopy" hidden>Copy my feedback</button>
+    <span class="spacer"></span>
+    <button class="btn" id="newsTour">▶ Take the tour</button>
+    <button class="btn primary" data-close>Close</button>
+  </div>
+</dialog>
+
+<!-- ============ ADMIN PANEL ============ -->
+<dialog id="adminDlg" class="admin-dlg">
+  <div class="set-head">
+    <h2>Admin panel <span class="role-chip" id="adminRole"></span></h2>
+    <button class="dlg-close" data-close title="Close">✕</button>
+  </div>
+  <div class="set-body">
+    <p class="notice-box" id="adminNotice" hidden></p>
+    <section>
+      <h3>Version</h3>
+      <p class="muted small" id="adminVersion"></p>
+      <div class="seg" id="adminChannel"></div>
+      <div class="row admin-update">
+        <button class="btn primary" id="adminUpdateBtn" hidden></button>
+        <span class="muted small" id="adminUpdateText"></span>
+      </div>
+    </section>
+    <section>
+      <h3>Test the changes</h3>
+      <p class="muted small">See what changed in this version, try it with the tour, and give your 👍/👎 on every change.</p>
+      <div class="row">
+        <button class="btn" id="adminNews">What's new in this version</button>
+        <button class="btn" id="adminTour">▶ Start the tour</button>
+      </div>
+    </section>
+    <section>
+      <h3>Feedback</h3>
+      <p class="muted small" id="adminFeedbackText"></p>
+      <div class="row">
+        <button class="btn" id="adminCopy">Copy my feedback</button>
+        <button class="btn ghost" id="adminFolder">Open the feedback folder</button>
+      </div>
+    </section>
+    <section id="adminTesters" hidden>
+      <h3>Testers</h3>
+      <p class="muted small">Testers can load test versions and give feedback. Admins can also add and remove testers.</p>
+      <div class="people" id="adminPeople"></div>
+      <div class="row">
+        <input id="adminLink" placeholder="Steam profile link of the new tester">
+        <select id="adminNewRole">
+          <option value="testers">as tester</option>
+          <option value="admins">as admin</option>
+        </select>
+        <button class="btn" id="adminAdd">Add</button>
+      </div>
+      <div class="row save-row">
+        <button class="btn primary" id="adminSave" disabled>Save the list on GitHub</button>
+        <span class="muted small" id="adminSaveText"></span>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<!-- ============ TOUR ============ -->
+<dialog id="tourDlg" class="tour-dlg">
+  <div class="tour-hole" id="tourHole"></div>
+  <div class="tour-pop" id="tourPop">
+    <div class="tour-step muted small" id="tourStep"></div>
+    <h3 id="tourTitle"></h3>
+    <p id="tourText"></p>
+    <div class="tour-buttons">
+      <button class="btn small ghost" id="tourSkip">End tour</button>
+      <span class="spacer"></span>
+      <button class="btn small" id="tourBack">Back</button>
+      <button class="btn small primary" id="tourNext">Next</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="app.js"></script>
+<script src="changelog.js"></script>
+<script src="beta.js"></script>
+</body>
+</html>

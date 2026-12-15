@@ -1,0 +1,590 @@
+//! Talking to the Steam Web API.
+//! Docs: https://developer.valvesoftware.com/wiki/Steam_Web_API
+
+use reqwest::blocking::Client;
+use reqwest::{StatusCode, Url};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use std::collections::HashMap;
+use std::thread::sleep;
+use std::time::Duration;
+
+const API: &str = "https://api.steampowered.com";
+
+pub struct Steam {
+    http: Client,
+    key: String,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct OwnedGame {
+    pub appid: u32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub playtime_forever: u64,
+    #[serde(default)]
+    pub rtime_last_played: u64,
+    /// Steam only sends this when it is true. Games without it have no achievements.
+    #[serde(default)]
+    pub has_community_visible_stats: bool,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct RawAchievement {
+    pub apiname: String,
+    pub achieved: u8,
+    #[serde(default)]
+    pub unlocktime: u64,
+    pub name: Option<String>,
+    pub description: Option<String>,
+}
+
+pub enum PlayerAchievements {
+    List(Vec<RawAchievement>),
+    NoAchievements,
+    /// The profile's "Game details" are not public.
+    Private,
+}
+
+impl Steam {
+    pub fn new(key: String) -> Result<Self, String> {
+        let http = Client::builder()
+            .timeout(Duration::from_secs(30))
+            .user_agent("steam-tracker/0.1")
+            .build()
+            .map_err(|e| format!("Could not start the web client: {e}"))?;
+        Ok(Self { http, key })
+    }
+
+    /// Does a GET request. Tries again a few times when Steam is busy.
+    /// Errors never contain the URL, because the URL contains the API key.
+    fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<(StatusCode, String), String> {
+        let mut all = vec![("key", self.key.as_str())];
+        all.extend_from_slice(params);
+        let url = Url::parse_with_params(&format!("{API}{path}"), &all).map_err(|e| e.to_string())?;
+
+        let mut wait = Duration::from_secs(2);
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let last_try = attempt >= 4;
+            match self.http.get(url.clone()).send() {
+                Ok(resp) => {
+                    let status = resp.status();
+                    let busy = status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
+                    if busy && !last_try {
+                        sleep(wait);
+                        wait *= 2;
+                        continue;
+                    }
+                    let body = resp.text().map_err(|e| {
+                        format!("Could not read the answer from Steam: {}", e.without_url())
+                    })?;
+                    return Ok((status, body));
+                }
+                Err(_) if !last_try => {
+                    sleep(wait);
+                    wait *= 2;
+                }
+                Err(e) => return Err(format!("Could not reach Steam: {}", e.without_url())),
+            }
+        }
+    }
+
+    fn get_json<T: DeserializeOwned>(&self, path: &str, params: &[(&str, &str)], what: &str) -> Result<T, String> {
+        let (status, body) = self.get(path, params)?;
+        serde_json::from_str(&body).map_err(|_| {
+            if status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED {
+                format!("Steam refused to give {what} ({status}). Check that your Steam API key is correct.")
+            } else {
+                format!("Steam gave an unexpected answer for {what} ({status}).")
+            }
+        })
+    }
+
+    /// Turns a custom profile name, a profile URL, or a SteamID64 into a SteamID64.
+    pub fn resolve_steam_id(&self, profile: &str) -> Result<String, String> {
+        let mut name = profile.trim().trim_end_matches('/');
+        if let Some(pos) = name.rfind('/') {
+            name = &name[pos + 1..];
+        }
+        if name.len() == 17 && name.chars().all(|c| c.is_ascii_digit()) {
+            return Ok(name.to_string());
+        }
+
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            success: u32,
+            steamid: Option<String>,
+        }
+        let resp: Resp = self.get_json(
+            "/ISteamUser/ResolveVanityURL/v1/",
+            &[("vanityurl", name)],
+            "your Steam ID",
+        )?;
+        match (resp.response.success, resp.response.steamid) {
+            (1, Some(id)) => Ok(id),
+            _ => Err(format!("Steam could not find the profile '{name}'. Check the profile link.")),
+        }
+    }
+
+    /// The header picture URL of each game, from the Steam store (100 games per request).
+    /// Newer games have their pictures at addresses with a code in them, so we must ask.
+    pub fn header_images(&self, appids: &[u32]) -> HashMap<u32, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            store_items: Vec<Item>,
+        }
+        #[derive(Deserialize)]
+        struct Item {
+            #[serde(default)]
+            appid: u32,
+            assets: Option<Assets>,
+        }
+        #[derive(Deserialize)]
+        struct Assets {
+            asset_url_format: Option<String>,
+            header: Option<String>,
+        }
+
+        let mut images = HashMap::new();
+        for chunk in appids.chunks(100) {
+            let ids: Vec<_> = chunk.iter().map(|id| serde_json::json!({ "appid": id })).collect();
+            let input = serde_json::json!({
+                "ids": ids,
+                "context": { "language": "english", "country_code": "US" },
+                "data_request": { "include_assets": true },
+            })
+            .to_string();
+            let Ok(resp) = self.get_json::<Resp>(
+                "/IStoreBrowseService/GetItems/v1/",
+                &[("input_json", input.as_str())],
+                "game pictures",
+            ) else {
+                continue; // Pictures are nice to have; never fail the sync for them.
+            };
+            for item in resp.response.store_items {
+                if let Some(Assets { asset_url_format: Some(format), header: Some(header) }) = item.assets {
+                    images.insert(item.appid, asset_url(&format, &header));
+                }
+            }
+        }
+        images
+    }
+
+    /// Display name and avatar picture URL.
+    pub fn player_summary(&self, steam_id: &str) -> Result<(String, String), String> {
+        let player = self
+            .player_summaries(&[steam_id.to_string()])?
+            .into_iter()
+            .next()
+            .ok_or_else(|| "Steam could not find this Steam account.".to_string())?;
+        Ok((player.personaname, player.avatarfull))
+    }
+
+    /// Names and avatars of many accounts (100 per request).
+    pub fn player_summaries(&self, steam_ids: &[String]) -> Result<Vec<Player>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            players: Vec<Player>,
+        }
+        let mut all = Vec::new();
+        for chunk in steam_ids.chunks(100) {
+            let ids = chunk.join(",");
+            let resp: Resp = self.get_json("/ISteamUser/GetPlayerSummaries/v2/", &[("steamids", &ids)], "profiles")?;
+            all.extend(resp.response.players);
+        }
+        Ok(all)
+    }
+
+    /// The SteamIDs of your friends. Needs your friends list to be public.
+    pub fn friend_list(&self, steam_id: &str) -> Result<Vec<String>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            friendslist: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            friends: Vec<Friend>,
+        }
+        #[derive(Deserialize)]
+        struct Friend {
+            steamid: String,
+        }
+        let (status, body) =
+            self.get("/ISteamUser/GetFriendList/v1/", &[("steamid", steam_id), ("relationship", "friend")])?;
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(FRIENDS_PRIVATE_HELP.to_string());
+        }
+        let resp: Resp = serde_json::from_str(&body)
+            .map_err(|_| format!("Steam gave an unexpected answer for your friends list ({status})."))?;
+        Ok(resp.friendslist.friends.into_iter().map(|f| f.steamid).collect())
+    }
+
+    /// Icons, names and descriptions (also of hidden achievements) of a game's achievements.
+    pub fn achievement_schema(&self, appid: u32) -> Result<HashMap<String, SchemaAchievement>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            #[serde(default)]
+            game: Game,
+        }
+        #[derive(Deserialize, Default)]
+        struct Game {
+            #[serde(default, rename = "availableGameStats")]
+            stats: Stats,
+        }
+        #[derive(Deserialize, Default)]
+        struct Stats {
+            #[serde(default)]
+            achievements: Vec<SchemaAchievement>,
+        }
+        let appid_text = appid.to_string();
+        let (status, body) = self.get(
+            "/ISteamUserStats/GetSchemaForGame/v2/",
+            &[("appid", &appid_text), ("l", "english")],
+        )?;
+        if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+            return Ok(HashMap::new()); // no schema for this game
+        }
+        let resp: Resp = serde_json::from_str(&body)
+            .map_err(|_| format!("Steam gave an unexpected answer for achievement icons ({status})."))?;
+        Ok(resp.game.stats.achievements.into_iter().map(|a| (a.name.clone(), a)).collect())
+    }
+
+    /// Store details (picture, price, reviews, tags, features) for many games, 100 per request.
+    pub fn store_items(&self, appids: &[u32], country: &str) -> Result<Vec<StoreItem>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            store_items: Vec<StoreItem>,
+        }
+        let mut all = Vec::new();
+        for chunk in appids.chunks(100) {
+            let ids: Vec<_> = chunk.iter().map(|id| serde_json::json!({ "appid": id })).collect();
+            let input = serde_json::json!({
+                "ids": ids,
+                "context": { "language": "english", "country_code": country },
+                "data_request": {
+                    "include_assets": true, "include_basic_info": true, "include_reviews": true,
+                    "include_tag_count": 12, "include_all_purchase_options": true,
+                },
+            })
+            .to_string();
+            let resp: Resp =
+                self.get_json("/IStoreBrowseService/GetItems/v1/", &[("input_json", &input)], "store details")?;
+            all.extend(resp.response.store_items);
+        }
+        Ok(all)
+    }
+
+    /// Popular, released games in the store with this tag (app ids, best sellers first).
+    pub fn store_games_with_tag(&self, tagid: u32, count: u32, country: &str) -> Result<Vec<u32>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            ids: Vec<Id>,
+        }
+        #[derive(Deserialize)]
+        struct Id {
+            appid: u32,
+        }
+        let input = serde_json::json!({
+            "query": {
+                "start": 0, "count": count, "sort": 12, // 12 = best sellers
+                "filters": {
+                    "released_only": true,
+                    "type_filters": { "include_games": true },
+                    "tagids_must_match": [{ "tagids": [tagid] }],
+                },
+            },
+            "context": { "language": "english", "country_code": country },
+        })
+        .to_string();
+        let resp: Resp = self.get_json("/IStoreQueryService/Query/v1/", &[("input_json", &input)], "store search")?;
+        Ok(resp.response.ids.into_iter().map(|i| i.appid).collect())
+    }
+
+    /// Names of the store tags (like "Puzzle"), by tag id.
+    pub fn tag_names(&self) -> Result<HashMap<u32, String>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            tags: Vec<Tag>,
+        }
+        #[derive(Deserialize)]
+        struct Tag {
+            tagid: u32,
+            name: String,
+        }
+        let resp: Resp = self.get_json("/IStoreService/GetTagList/v1/", &[("language", "english")], "store tags")?;
+        Ok(resp.response.tags.into_iter().map(|t| (t.tagid, t.name)).collect())
+    }
+
+    pub fn owned_games(&self, steam_id: &str) -> Result<Vec<OwnedGame>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            game_count: Option<u32>,
+            #[serde(default)]
+            games: Vec<OwnedGame>,
+        }
+        let resp: Resp = self.get_json(
+            "/IPlayerService/GetOwnedGames/v1/",
+            &[
+                ("steamid", steam_id),
+                ("include_appinfo", "1"),
+                ("include_played_free_games", "1"),
+            ],
+            "your game list",
+        )?;
+        if resp.response.game_count.is_none() {
+            return Err(PRIVATE_HELP.to_string());
+        }
+        Ok(resp.response.games)
+    }
+
+    pub fn player_achievements(&self, steam_id: &str, appid: u32) -> Result<PlayerAchievements, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            playerstats: Stats,
+        }
+        #[derive(Deserialize)]
+        struct Stats {
+            #[serde(default)]
+            success: bool,
+            error: Option<String>,
+            achievements: Option<Vec<RawAchievement>>,
+        }
+        let appid_text = appid.to_string();
+        let (status, body) = self.get(
+            "/ISteamUserStats/GetPlayerAchievements/v1/",
+            &[("steamid", steam_id), ("appid", &appid_text), ("l", "english")],
+        )?;
+        let Ok(resp) = serde_json::from_str::<Resp>(&body) else {
+            return Err(format!("unexpected answer from Steam ({status})"));
+        };
+        let stats = resp.playerstats;
+        let error = stats.error.unwrap_or_default().to_lowercase();
+        if error.contains("not public") {
+            return Ok(PlayerAchievements::Private);
+        }
+        if error.contains("no stats") {
+            return Ok(PlayerAchievements::NoAchievements);
+        }
+        match stats.achievements {
+            Some(list) if !list.is_empty() => Ok(PlayerAchievements::List(list)),
+            _ if stats.success => Ok(PlayerAchievements::NoAchievements),
+            _ if !error.is_empty() => Err(error),
+            _ => Err(format!("unexpected answer from Steam ({status})")),
+        }
+    }
+
+    /// For each achievement: the percent of all players who unlocked it.
+    pub fn global_percentages(&self, appid: u32) -> Result<HashMap<String, f64>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            achievementpercentages: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            achievements: Vec<Entry>,
+        }
+        #[derive(Deserialize)]
+        struct Entry {
+            name: String,
+            // Steam sometimes sends a number and sometimes a string.
+            percent: serde_json::Value,
+        }
+        let appid_text = appid.to_string();
+        let (status, body) = self.get(
+            "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
+            &[("gameid", &appid_text)],
+        )?;
+        if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+            // Steam has no rarity data for this game. That's an answer, not an error.
+            // (429 "too many requests" is different: then we try again next sync.)
+            return Ok(HashMap::new());
+        }
+        let resp: Resp = serde_json::from_str(&body)
+            .map_err(|_| format!("Steam gave an unexpected answer for achievement percentages ({status})."))?;
+        Ok(resp
+            .achievementpercentages
+            .achievements
+            .into_iter()
+            .filter_map(|e| {
+                let pct = match &e.percent {
+                    serde_json::Value::Number(n) => n.as_f64(),
+                    serde_json::Value::String(s) => s.parse().ok(),
+                    _ => None,
+                };
+                pct.filter(|p: &f64| p.is_finite()).map(|p| (e.name, p))
+            })
+            .collect())
+    }
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct Player {
+    pub steamid: String,
+    #[serde(default)]
+    pub personaname: String,
+    #[serde(default)]
+    pub avatarfull: String,
+    /// Two-letter country code, only when the profile shows it.
+    #[serde(default)]
+    pub loccountrycode: Option<String>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct SchemaAchievement {
+    /// The api name.
+    pub name: String,
+    #[serde(default, rename = "displayName")]
+    pub display_name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub icongray: String,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct StoreItem {
+    #[serde(default)]
+    pub appid: u32,
+    #[serde(default)]
+    pub name: String,
+    /// 0 = game.
+    #[serde(default, rename = "type")]
+    pub item_type: u32,
+    #[serde(default)]
+    pub visible: bool,
+    #[serde(default)]
+    pub tagids: Vec<u32>,
+    #[serde(default)]
+    pub tags: Vec<StoreTag>,
+    #[serde(default)]
+    pub content_descriptorids: Vec<u32>,
+    #[serde(default)]
+    pub categories: Option<StoreCategories>,
+    #[serde(default)]
+    pub reviews: Option<StoreReviews>,
+    #[serde(default)]
+    pub best_purchase_option: Option<StorePrice>,
+    #[serde(default)]
+    pub is_free: bool,
+    #[serde(default)]
+    pub assets: Option<StoreAssets>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct StoreTag {
+    pub tagid: u32,
+    #[serde(default)]
+    pub weight: f64,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct StoreCategories {
+    #[serde(default)]
+    pub feature_categoryids: Vec<u32>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct StoreReviews {
+    pub summary_filtered: Option<ReviewSummary>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct ReviewSummary {
+    #[serde(default)]
+    pub review_count: u64,
+    #[serde(default)]
+    pub percent_positive: f64,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct StorePrice {
+    #[serde(default)]
+    pub formatted_final_price: String,
+    /// Price in cents, as text.
+    #[serde(default)]
+    pub final_price_in_cents: Option<String>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct StoreAssets {
+    pub asset_url_format: Option<String>,
+    pub header: Option<String>,
+}
+
+impl StoreItem {
+    /// Store feature 22 = "Steam Achievements".
+    pub fn has_achievements(&self) -> bool {
+        self.categories.as_ref().is_some_and(|c| c.feature_categoryids.contains(&22))
+    }
+
+    /// Content descriptors 1, 3 and 4 are nudity / adult sexual content.
+    pub fn is_adult(&self) -> bool {
+        self.content_descriptorids.iter().any(|d| matches!(d, 1 | 3 | 4))
+    }
+
+    pub fn header_url(&self) -> String {
+        match &self.assets {
+            Some(StoreAssets { asset_url_format: Some(format), header: Some(header) }) => asset_url(format, header),
+            _ => String::new(),
+        }
+    }
+
+    pub fn price_text(&self) -> String {
+        if self.is_free {
+            return "Free".into();
+        }
+        self.best_purchase_option.as_ref().map(|p| p.formatted_final_price.clone()).unwrap_or_default()
+    }
+}
+
+/// A store picture URL from the asset format ("steam/apps/1/${FILENAME}?t=…") and a file name.
+pub fn asset_url(format: &str, file: &str) -> String {
+    format!("https://shared.akamai.steamstatic.com/store_item_assets/{}", format.replace("${FILENAME}", file))
+}
+
+pub const FRIENDS_PRIVATE_HELP: &str = "Steam did not give your friends list. It is probably private.
+Fix: open https://steamcommunity.com/my/edit/settings and set 'Friends List' to Public.";
+
+pub const PRIVATE_HELP: &str = "Steam did not return your games. Your profile or game details are probably private.
+Fix: open https://steamcommunity.com/my/edit/settings and set both
+'My profile' and 'Game details' to Public. Then try again.";

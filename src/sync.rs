@@ -1,0 +1,254 @@
+//! Downloads your library and achievements from Steam and saves them in library.json.
+//! Only games you played since the last sync are loaded again (unless `full` is true),
+//! so the second sync is much faster than the first.
+
+use crate::pool::run_parallel;
+use crate::steam::{PRIVATE_HELP, PlayerAchievements, SchemaAchievement, Steam};
+use crate::store::{self, Achievement, Game, Library};
+use std::collections::{HashMap, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// What the sync is doing right now, so the app (or terminal) can show it.
+pub enum SyncEvent {
+    Status(String),
+    Progress { done: usize, total: usize },
+}
+
+pub struct SyncSummary {
+    pub library: Library,
+    /// Games left out because the player marked them as private on Steam.
+    pub private_left_out: usize,
+    /// Games that could not be loaded this time (tried again next sync).
+    pub failed: Vec<String>,
+}
+
+/// One game to load. `known_icons` holds the icons we already have (so we don't ask again).
+struct Job {
+    index: usize,
+    appid: u32,
+    known_icons: Option<HashMap<String, (String, String)>>,
+}
+
+enum Outcome {
+    Done { list: Vec<Achievement>, rarity_loaded: bool, schema_loaded: bool },
+    Private,
+    Failed(String),
+}
+
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn run(
+    steam: &Steam,
+    profile: &str,
+    full: bool,
+    on_event: &mut dyn FnMut(SyncEvent),
+) -> Result<SyncSummary, String> {
+    on_event(SyncEvent::Status("Looking up your Steam profile…".into()));
+    let steam_id = steam.resolve_steam_id(profile)?;
+    let me = steam.player_summaries(std::slice::from_ref(&steam_id)).ok().and_then(|p| p.into_iter().next());
+
+    on_event(SyncEvent::Status("Loading your game library…".into()));
+    let owned = steam.owned_games(&steam_id)?;
+
+    let old_library = store::load_library()?.filter(|lib| lib.steam_id == steam_id);
+    let old_country = old_library.as_ref().map(|l| l.country.clone()).unwrap_or_default();
+    let mut old: HashMap<u32, Game> =
+        old_library.map(|lib| lib.games.into_iter().map(|g| (g.appid, g)).collect()).unwrap_or_default();
+
+    let mut games = Vec::with_capacity(owned.len());
+    let mut jobs: Vec<Job> = Vec::new();
+    for o in owned {
+        let prev = old.remove(&o.appid);
+        let needs_fetch = o.has_community_visible_stats
+            && match &prev {
+                None => true,
+                Some(p) => {
+                    full || p.stale
+                        || p.achievements.is_none()
+                        || p.playtime_minutes != o.playtime_forever
+                        || (p.has_achievements() && (!p.rarity_loaded || !p.schema_loaded))
+                }
+            };
+        let image = prev.as_ref().map(|p| p.image.clone()).unwrap_or_default();
+        let rarity_loaded = prev.as_ref().is_some_and(|p| p.rarity_loaded);
+        let schema_loaded = prev.as_ref().is_some_and(|p| p.schema_loaded);
+        let achievements = if !o.has_community_visible_stats {
+            Some(Vec::new())
+        } else {
+            prev.and_then(|p| p.achievements)
+        };
+        if needs_fetch {
+            // Icons almost never change, so keep the ones we have instead of asking again.
+            let known_icons = (schema_loaded && !full).then(|| {
+                achievements
+                    .iter()
+                    .flatten()
+                    .map(|a| (a.api_name.clone(), (a.icon.clone(), a.icon_gray.clone())))
+                    .collect()
+            });
+            jobs.push(Job { index: games.len(), appid: o.appid, known_icons });
+        }
+        games.push(Game {
+            appid: o.appid,
+            name: if o.name.is_empty() { format!("App {}", o.appid) } else { o.name },
+            playtime_minutes: o.playtime_forever,
+            last_played: o.rtime_last_played,
+            achievements,
+            stale: false,
+            image,
+            rarity_loaded,
+            schema_loaded,
+            hidden: false,
+        });
+    }
+
+    let missing: Vec<u32> = games.iter().filter(|g| g.image.is_empty()).map(|g| g.appid).collect();
+    if !missing.is_empty() {
+        on_event(SyncEvent::Status("Loading game pictures…".into()));
+        let images = steam.header_images(&missing);
+        for game in games.iter_mut() {
+            if let Some(url) = images.get(&game.appid) {
+                game.image = url.clone();
+            }
+        }
+    }
+
+    let total = jobs.len();
+    on_event(SyncEvent::Status(if total == 0 {
+        format!("Found {} games. Nothing changed since last time.", games.len())
+    } else {
+        format!("Found {} games. Loading achievements for {total} of them…", games.len())
+    }));
+    on_event(SyncEvent::Progress { done: 0, total });
+
+    let mut private = false;
+    let mut failed: Vec<String> = Vec::new();
+    // Games the player has marked as private on Steam. They are left out of the library.
+    let mut private_games: HashSet<usize> = HashSet::new();
+    let mut done = 0;
+    let mut loaded = 0;
+
+    run_parallel(
+        &jobs,
+        |job| fetch_game(steam, &steam_id, job.appid, job.known_icons.as_ref()),
+        |i, outcome| {
+            done += 1;
+            on_event(SyncEvent::Progress { done, total });
+            let index = jobs[i].index;
+            match outcome {
+                Outcome::Done { list, rarity_loaded, schema_loaded } => {
+                    let game = &mut games[index];
+                    game.achievements = Some(list);
+                    game.rarity_loaded = rarity_loaded;
+                    game.schema_loaded = schema_loaded;
+                    loaded += 1;
+                }
+                // Steam says "not public" for games the player marked as private,
+                // even when the profile itself is public. Leave those games out.
+                // Only when EVERY game says so is the whole profile private.
+                Outcome::Private => {
+                    private_games.insert(index);
+                    if loaded == 0 && private_games.len() >= 25 {
+                        private = true;
+                        return false; // stop: the whole profile is private
+                    }
+                }
+                Outcome::Failed(msg) => {
+                    games[index].stale = true;
+                    failed.push(format!("{} (app id {}): {msg}", games[index].name, games[index].appid));
+                }
+            }
+            true
+        },
+    );
+    if total > 0 && loaded == 0 && private_games.len() == total {
+        private = true;
+    }
+
+    if private {
+        return Err(PRIVATE_HELP.to_string());
+    }
+    if !private_games.is_empty() {
+        let mut index = 0;
+        games.retain(|_| {
+            index += 1;
+            !private_games.contains(&(index - 1))
+        });
+    }
+
+    let (persona, avatar, country) = match me {
+        Some(p) => (p.personaname, p.avatarfull, p.loccountrycode.unwrap_or(old_country)),
+        None => (String::new(), String::new(), old_country),
+    };
+    let library = Library { steam_id, synced_at: now(), persona, avatar, country, games };
+    store::save_library(&library)?;
+    Ok(SyncSummary { library, private_left_out: private_games.len(), failed })
+}
+
+fn fetch_game(
+    steam: &Steam,
+    steam_id: &str,
+    appid: u32,
+    known_icons: Option<&HashMap<String, (String, String)>>,
+) -> Outcome {
+    let raw = match steam.player_achievements(steam_id, appid) {
+        Ok(PlayerAchievements::List(list)) => list,
+        Ok(PlayerAchievements::NoAchievements) => {
+            return Outcome::Done { list: Vec::new(), rarity_loaded: true, schema_loaded: true };
+        }
+        Ok(PlayerAchievements::Private) => return Outcome::Private,
+        Err(msg) => return Outcome::Failed(msg),
+    };
+
+    // Rarity (how many players have each achievement) is used for the difficulty
+    // rating and for "easiest first". If it fails, the next sync tries again.
+    let (percents, rarity_loaded) = match steam.global_percentages(appid) {
+        Ok(p) => (p, true),
+        Err(_) => (HashMap::new(), false),
+    };
+
+    // Icons (and the descriptions of hidden achievements) come from the game's "schema".
+    let (schema, schema_loaded): (HashMap<String, SchemaAchievement>, bool) = match known_icons {
+        Some(_) => (HashMap::new(), true),
+        None => match steam.achievement_schema(appid) {
+            Ok(s) => (s, true),
+            Err(_) => (HashMap::new(), false),
+        },
+    };
+
+    let list = raw
+        .into_iter()
+        .map(|a| {
+            let info = schema.get(&a.apiname);
+            let (icon, icon_gray) = match (known_icons.and_then(|k| k.get(&a.apiname)), info) {
+                (Some((icon, gray)), _) => (icon.clone(), gray.clone()),
+                (None, Some(s)) => (s.icon.clone(), s.icongray.clone()),
+                (None, None) => (String::new(), String::new()),
+            };
+            let name = a
+                .name
+                .filter(|n| !n.is_empty())
+                .or_else(|| info.map(|s| s.display_name.clone()).filter(|n| !n.is_empty()))
+                .unwrap_or_else(|| a.apiname.clone());
+            let description = a
+                .description
+                .filter(|d| !d.is_empty())
+                .or_else(|| info.map(|s| s.description.clone()))
+                .unwrap_or_default();
+            Achievement {
+                global_percent: percents.get(&a.apiname).copied(),
+                name,
+                description,
+                unlocked: a.achieved == 1,
+                unlock_time: a.unlocktime,
+                icon,
+                icon_gray,
+                impossible: false,
+                api_name: a.apiname,
+            }
+        })
+        .collect();
+    Outcome::Done { list, rarity_loaded, schema_loaded }
+}

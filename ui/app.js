@@ -1,0 +1,1022 @@
+"use strict";
+// Completionist — the app window. Talks to the Rust side (src/main.rs) with invoke().
+
+const invoke = window.__TAURI__.core.invoke;
+const listen = window.__TAURI__.event.listen;
+const $ = id => document.getElementById(id);
+
+// ---------- Small helpers ----------
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "style") e.style.cssText = v;
+    else if (k === "onclick") e.addEventListener("click", v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+}
+const num = n => n.toLocaleString("en-US");
+const hours = minutes => {
+  const h = minutes / 60;
+  return (h < 10 ? h.toFixed(1) : num(Math.round(h))) + " h";
+};
+const fmtH = h => (h < 10 ? h.toFixed(1) : num(Math.round(h))) + " h";
+// Never show 100% unless it really is 100%.
+const pct = f => (f > 0.99 && f < 1 ? 99 : Math.floor(f * 100)) + "%";
+const dateStr = s => s ? new Date(s * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–";
+function ago(unix) {
+  const s = Date.now() / 1000 - unix;
+  if (s < 90) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return Math.round(s / 86400) + " days ago";
+}
+const bar = (f, extra = "") => el("div", { className: "bar " + extra }, el("div", { style: `width:${Math.max(0, f) * 100}%` }));
+const rarityClass = p => p == null ? "" : p >= 30 ? "easy" : p >= 5 ? "mid" : "hard";
+
+// ---------- Difficulty (1 = very easy … 10 = very hard to get 100%) ----------
+// Same limits as difficulty_label() in src/stats.rs.
+const DIFF_LEVELS = [[2.5, "Very easy"], [4.5, "Easy"], [6.5, "Medium"], [8.5, "Hard"], [Infinity, "Very hard"]];
+function diffLevel(score) {
+  const i = DIFF_LEVELS.findIndex(([max]) => score <= max);
+  return { level: i + 1, label: DIFF_LEVELS[i][1] };
+}
+/** A colored badge like "●●●○○ 6.1 Medium". Returns null when there is no rating. */
+function diffBadge(score, { short = false } = {}) {
+  if (score == null) return null;
+  const { level, label } = diffLevel(score);
+  return el("span", { className: "diff", "data-level": String(level), title: `Difficulty ${score.toFixed(1)} / 10 (${label})` },
+    el("span", { className: "dots", textContent: "●".repeat(level) + "○".repeat(5 - level) }),
+    short ? score.toFixed(1) : `${score.toFixed(1)} ${label}`);
+}
+// The picture address saved during sync, or the old standard address as a backup.
+const gameImg = g => g.img || `https://cdn.akamai.steamstatic.com/steam/apps/${g.id}/header.jpg`;
+
+/** Game picture, with the first letter of the name if Steam has no picture. */
+function cover(g, kind) {
+  const box = el("div", { className: kind });
+  const img = el("img", { loading: "lazy", alt: "", src: gameImg(g) });
+  img.onerror = () => img.replaceWith(el("div", { className: "placeholder", textContent: (g.name || "?").trim()[0] }));
+  box.append(img);
+  return box;
+}
+
+let toastTimer;
+function toast(msg, kind = "") {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast " + kind;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, kind === "error" ? 9000 : 3500);
+}
+
+/** Calls Rust. Shows errors as a message at the bottom of the window. */
+async function call(cmd, args = {}) {
+  try {
+    return await invoke(cmd, args);
+  } catch (e) {
+    toast(String(e), "error");
+    throw e;
+  }
+}
+
+function show(screen) {
+  for (const s of ["setup", "loading", "main"]) $(s).classList.toggle("hidden", s !== screen);
+}
+
+// ---------- State ----------
+let D = null;                  // everything from Rust's dashboard::build
+let byId = new Map();          // app id -> game
+let setup = { hasProfile: false, hasKey: false };
+let lastSyncInfo = null;
+let syncing = false;
+
+// ---------- Start ----------
+async function start() {
+  let s;
+  try {
+    s = await invoke("get_setup");
+  } catch (e) {
+    toast(String(e), "error");
+    s = { hasProfile: false, hasKey: false, hasLibrary: false };
+  }
+  setup = s;
+  if (s.hasProfile && s.hasKey && s.hasLibrary) {
+    const d = await call("get_dashboard");
+    if (d) {
+      setData(d);
+      show("main");
+      loadSaved();
+      runSync(false, false); // load new achievements in the background
+      return;
+    }
+  }
+  renderSetup();
+  show("setup");
+}
+
+// ---------- Setup screen ----------
+function renderSetup() {
+  $("step1").classList.toggle("complete", setup.hasProfile);
+  $("step1-todo").hidden = setup.hasProfile;
+  $("step1-done").hidden = !setup.hasProfile;
+
+  $("step2").classList.toggle("locked", !setup.hasProfile);
+  $("step2").classList.toggle("complete", setup.hasKey);
+  $("step2-todo").hidden = setup.hasKey;
+  $("step2-done").hidden = !setup.hasKey;
+
+  const ready = setup.hasProfile && setup.hasKey;
+  $("step3").classList.toggle("locked", !ready);
+  $("btnFirstSync").disabled = !ready;
+}
+
+$("btnSignIn").onclick = async () => {
+  $("btnSignIn").disabled = true;
+  $("signInWait").hidden = false;
+  try {
+    await call("sign_in");
+    setup.hasProfile = true;
+    renderSetup();
+    toast("Steam account connected!", "ok");
+  } catch { /* message already shown */ }
+  $("btnSignIn").disabled = false;
+  $("signInWait").hidden = true;
+};
+$("btnShowLink").onclick = () => { $("linkRow").hidden = false; $("profileLink").focus(); };
+$("btnSaveLink").onclick = async () => {
+  try {
+    await call("use_profile_link", { link: $("profileLink").value });
+    setup.hasProfile = true;
+    renderSetup();
+  } catch { }
+};
+$("btnKeyPage").onclick = () => call("open_key_page").catch(() => { });
+$("btnSaveKey").onclick = async () => {
+  $("btnSaveKey").disabled = true;
+  $("btnSaveKey").textContent = "Checking…";
+  try {
+    const persona = await call("save_key", { key: $("apiKey").value });
+    setup.hasKey = true;
+    renderSetup();
+    toast(`Hi ${persona}! Your key works.`, "ok");
+  } catch { }
+  $("btnSaveKey").disabled = false;
+  $("btnSaveKey").textContent = "Save key";
+};
+$("apiKey").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSaveKey").click(); });
+$("btnFirstSync").onclick = () => {
+  show("loading");
+  runSync(false, true);
+};
+
+// ---------- Syncing ----------
+listen("sync-event", ({ payload }) => {
+  if (payload.status) {
+    $("loadStatus").textContent = payload.status;
+  }
+  if (payload.total !== undefined) {
+    const { done, total } = payload;
+    $("loadBar").style.width = total ? `${(done / total) * 100}%` : "100%";
+    $("loadCount").textContent = total ? `${done} of ${total} games` : "";
+    if (syncing) $("syncInfo").textContent = total ? `Loading ${done}/${total}…` : "Loading…";
+  }
+});
+
+async function runSync(full, first) {
+  if (syncing) return;
+  syncing = true;
+  $("btnRefresh").disabled = true;
+  $("btnRefresh").textContent = "Loading…";
+  $("syncInfo").textContent = "Loading…";
+  try {
+    const d = await invoke("sync_now", { full });
+    lastSyncInfo = d.syncInfo;
+    setData(d);
+    show("main");
+    if (first) loadSaved();
+  } catch (e) {
+    toast(String(e), "error");
+    if (first) { renderSetup(); show("setup"); }
+  } finally {
+    syncing = false;
+    $("btnRefresh").disabled = false;
+    $("btnRefresh").textContent = "↻ Refresh";
+    updateSyncInfo();
+  }
+}
+function updateSyncInfo() {
+  if (!syncing && D) $("syncInfo").textContent = "Updated " + ago(D.syncedAt);
+}
+setInterval(updateSyncInfo, 60_000);
+$("btnRefresh").onclick = () => runSync(false, false);
+
+// ---------- Data ----------
+function setData(d) {
+  if (!d) return; // no library (yet): keep showing what we have
+  D = d;
+  for (const g of D.games) g.pct = g.total ? g.unlocked / g.total : -1;
+  byId = new Map(D.games.map(g => [g.id, g]));
+  $("persona").textContent = D.persona || "Steam user";
+  $("avatar").src = D.avatar || "logo.png";
+  renderOverview();
+  renderGoals();
+  renderProgress();
+  renderPlan();
+  renderGames();
+  updateSyncInfo();
+  if (window.Look) window.Look.onData(D); // settings.js: "most played game" background
+  document.dispatchEvent(new Event("app-data")); // beta.js: admin panel, what's new
+}
+const games = ids => ids.map(id => byId.get(id)).filter(Boolean);
+
+// ---------- Overview ----------
+function card(big, small, label, frac, barClass) {
+  return el("div", { className: "card" },
+    el("div", { className: "big" }, big, small ? el("small", { textContent: small }) : null),
+    el("div", { className: "label", textContent: label }),
+    frac === undefined ? null : bar(frac, barClass));
+}
+
+function renderOverview() {
+  const P = D.progress;
+  $("cards").replaceChildren(
+    card(num(P.perfect), ` / ${num(P.withAchievements)}`, "games at 100%", P.perfect / Math.max(1, P.withAchievements), "gold"),
+    card(num(P.achievementsUnlocked), "", `of ${num(P.achievementsTotal)} achievements (${pct(P.achievementsUnlocked / Math.max(1, P.achievementsTotal))})`,
+      P.achievementsUnlocked / Math.max(1, P.achievementsTotal)),
+    card(pct(P.averageCompletion), "", `average completion of ${P.started} started games`, P.averageCompletion),
+    card(num(Math.round(P.totalMinutes / 60)), " h", `played in ${P.playedGames} of ${P.totalGames} games`),
+  );
+
+  const buckets = [["Not started", "#3a4652"], ["1–49%", "#e5604b"], ["50–89%", "#e5a84b"], ["90–99%", "#9bd46c"], ["100%", "#4cc38a"]];
+  const sum = P.buckets.reduce((a, b) => a + b, 0) || 1;
+  $("dist").replaceChildren(...buckets.map(([label, color], i) => {
+    const n = P.buckets[i];
+    // The grey "Not started" part gets light text; the bright colors get dark text.
+    const text = i === 0 ? "#e6edf3" : "#0f1419";
+    return n ? el("div", { style: `flex:${n};background:${color};color:${text}`, title: `${label}: ${n}`, textContent: n / sum > 0.04 ? n : "" }) : null;
+  }).filter(Boolean));
+  $("legend").replaceChildren(...buckets.map(([label, color], i) =>
+    el("span", { style: `--c:${color}`, textContent: `${label}: ${P.buckets[i]}` })));
+  $("distNote").textContent = `${P.withAchievements} games with achievements`;
+
+  const next = games(D.next);
+  $("nextList").replaceChildren(...(next.length ? next.map(nextCard)
+    : [el("div", { className: "empty", textContent: "Nothing left to do. Every game is 100%! 🏆" })]));
+
+  const notes = [];
+  if (P.notLoaded) notes.push(`${P.notLoaded} game(s) could not be loaded yet and will be tried again at the next refresh.`);
+  if (lastSyncInfo?.privateLeftOut) notes.push(`${lastSyncInfo.privateLeftOut} game(s) are private on Steam and are left out.`);
+  if (P.hidden) notes.push(`${P.hidden} hidden game(s) are not counted (All games → Hidden games to show them again).`);
+  $("syncNotice").hidden = !notes.length;
+  $("syncNotice").textContent = notes.join(" ");
+}
+
+function nextCard(g) {
+  const c = cover(g, "cover");
+  c.append(el("span", { className: "pct", textContent: pct(g.pct) }));
+  const left = g.total - g.unlocked;
+  const meta = `${left} achievement${left === 1 ? "" : "s"} left` +
+    (g.rarestLeft != null ? ` · hardest: ${g.rarestLeft.toFixed(1)}% of players` : "");
+  return el("div", { className: "gcard", onclick: () => openGame(g.id) }, c,
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: g.name, title: g.name }),
+      bar(g.pct),
+      el("div", { className: "meta", textContent: meta }),
+      leftBadge(g)));
+}
+
+// ---------- Goals ----------
+function renderGoals() {
+  const list = D.goals || [];
+  $("goalList").replaceChildren(...(list.length ? list.map(goalCard) : [el("div", { className: "empty",
+    textContent: "No goals yet. Try “Unlock 30 achievements this month”, or “100% a game, then buy a new game as a reward”." })]));
+}
+
+function goalCard(goal) {
+  const frac = goal.target ? Math.min(1, goal.current / goal.target) : 0;
+  const g = goal.appid ? byId.get(goal.appid) : null;
+  const icon = g ? cover(g, "thumb")
+    : el("div", { className: "goal-icon", textContent: goal.type === "perfectGames" ? "★" : "🏅" });
+  let meta = goal.complete ? "Done! 🎉" : `${num(goal.current)} of ${num(goal.target)}`;
+  if (!goal.complete && goal.type === "finishGame") meta += ` achievements · ${goal.target - goal.current} left`;
+  const remove = el("button", { className: "icon-btn", title: "Remove this goal", "aria-label": "Remove this goal", textContent: "✕",
+    onclick: async e => {
+      e.stopPropagation();
+      try { setData(await call("remove_goal", { id: goal.id })); } catch { }
+    } });
+  return el("div", { className: "goal" + (goal.complete ? " complete" : "") + (g ? " clickable" : ""), onclick: g ? () => openGame(g.id) : null },
+    icon,
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: goal.title, title: goal.title }),
+      bar(frac, goal.complete ? "gold" : ""),
+      el("div", { className: "meta", textContent: meta }),
+      goal.reward ? rewardLine(goal.reward, goal.complete) : null),
+    remove);
+}
+
+/** "🎁 Reward: Game (€9.99)", with a link to the store page. */
+function rewardLine(r, unlocked) {
+  return el("div", { className: "reward" + (unlocked ? " unlocked" : "") },
+    unlocked ? "🎁 You earned it: " : "🎁 Reward: ",
+    el("button", { className: "link", textContent: r.name, title: "Open the store page",
+      onclick: e => { e.stopPropagation(); call("open_store_page", { appid: r.appid }).catch(() => { }); } }),
+    r.price ? el("span", { className: "muted", textContent: ` (${r.price})` }) : null);
+}
+
+// The "New goal" window. `preset` can hold { appid } (a game) and/or { reward } (a game to buy).
+const goalDlg = { type: "achievements", appid: null, reward: null };
+const GOAL_TYPES = [["achievements", "Unlock achievements"], ["perfectGames", "100% games"], ["finishGame", "100% one game"]];
+
+function openGoalDialog(preset = {}) {
+  goalDlg.reward = preset.reward || null;
+  goalDlg.appid = preset.appid ?? null;
+  goalDlg.type = preset.reward || preset.appid ? "finishGame" : "achievements";
+  $("goalDlgTitle").textContent = preset.reward ? "Earn this game" : "New goal";
+  $("goalRewardBox").hidden = !preset.reward;
+  if (preset.reward) {
+    const r = preset.reward;
+    $("goalRewardBox").replaceChildren(
+      cover({ id: r.appid, img: r.image, name: r.name }, "thumb"),
+      el("div", {},
+        el("div", { className: "name", textContent: r.name }),
+        el("div", { className: "muted small", textContent: "Pick one of your games to finish first. When it's 100%, this game is your reward." })));
+  }
+  $("goalSearch").value = "";
+  renderGoalDialog();
+  $("goalDialog").showModal();
+}
+
+function renderGoalDialog() {
+  const t = goalDlg.type;
+  $("goalTypeRow").hidden = !!goalDlg.reward;
+  $("goalType").replaceChildren(...GOAL_TYPES.map(([id, label]) => el("button", { type: "button", className: id === t ? "on" : "", textContent: label,
+    onclick: () => { goalDlg.type = id; renderGoalDialog(); } })));
+  $("goalCountRow").hidden = t === "finishGame";
+  $("goalGameRow").hidden = t !== "finishGame";
+  $("goalVerb").textContent = t === "achievements" ? "Unlock" : "Get 100% in";
+  $("goalUnit").textContent = t === "achievements" ? "achievements" : "games";
+  if (t === "perfectGames" && +$("goalCount").value > 20) $("goalCount").value = 2;
+  $("goalSave").textContent = goalDlg.reward ? "Set this goal" : "Add goal";
+  if (t === "finishGame") renderGoalGames();
+}
+
+/** Unfinished games to pick from: the "Play next" games first, then the most complete. */
+function renderGoalGames() {
+  const q = $("goalSearch").value.toLowerCase();
+  const nextRank = new Map(D.next.map((id, i) => [id, i]));
+  const list = D.games
+    .filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total && (!q || g.name.toLowerCase().includes(q)))
+    .sort((a, b) => (nextRank.get(a.id) ?? 1e9) - (nextRank.get(b.id) ?? 1e9) || b.pct - a.pct)
+    .slice(0, 60);
+  if (goalDlg.appid == null && list.length) goalDlg.appid = list[0].id;
+  $("goalGames").replaceChildren(...(list.length ? list.map(g => {
+    const left = g.total - g.unlocked;
+    return el("button", { type: "button", className: "pick" + (g.id === goalDlg.appid ? " on" : ""),
+      onclick: () => { goalDlg.appid = g.id; renderGoalGames(); } },
+      cover(g, "thumb"),
+      el("div", { className: "info" },
+        el("div", { className: "name", textContent: g.name }),
+        el("div", { className: "meta", textContent: `${pct(g.pct)} done · ${left} achievement${left === 1 ? "" : "s"} left` })),
+      leftBadge(g));
+  }) : [el("div", { className: "muted", style: "padding:12px", textContent: "No unfinished games found." })]));
+}
+
+$("goalSearch").oninput = () => renderGoalGames();
+$("btnAddGoal").onclick = () => openGoalDialog();
+$("goalDialog").querySelectorAll("[data-close]").forEach(b => b.onclick = () => $("goalDialog").close());
+window.closeOnBackdropClick($("goalDialog"));
+$("goalSave").onclick = async () => {
+  const t = goalDlg.type;
+  let goal;
+  if (t === "finishGame") {
+    if (goalDlg.appid == null) { toast("Pick a game first.", "error"); return; }
+    goal = { type: t, appid: goalDlg.appid, reward: goalDlg.reward };
+  } else {
+    const count = parseInt($("goalCount").value, 10);
+    if (!(count >= 1)) { toast("Type a number first.", "error"); return; }
+    goal = { type: t, count, period: $("goalPeriod").value };
+  }
+  try {
+    setData(await call("add_goal", { goal }));
+    $("goalDialog").close();
+    toast(goalDlg.reward ? `Goal set! Finish the game, then enjoy ${goalDlg.reward.name}.` : "Goal added!", "ok");
+    if ($("gameDialog").open && t === "finishGame") openGame(goalDlg.appid);
+  } catch { }
+};
+
+// ---------- Progress ----------
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthName = (key, long = false) => {
+  const [y, m] = key.split("-").map(Number);
+  return long ? new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : MONTHS[m - 1];
+};
+/** A round step for the axis: 1, 2, 5, 10, 20, 50… */
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1))));
+  return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw) || 10 * p;
+}
+
+function renderProgress() {
+  const H = D.history;
+  const days = n => `${n} day${n === 1 ? "" : "s"}`;
+  $("histCards").replaceChildren(
+    card(H.streak ? "🔥 " + days(H.streak) : "–", "", H.streak ? "streak: achievements every day" : "no streak right now"),
+    card(days(H.bestStreak), "", "your best streak ever"),
+    card(num(H.thisWeek), "", "achievements this week"),
+    card(num(H.thisMonth), "", "achievements this month"),
+    card(num(H.thisYear), "", "achievements this year"));
+  renderMonthChart(H.months);
+  $("monthTable").replaceChildren(...H.months.slice().reverse().map(m => el("tr", {},
+    el("td", { textContent: monthName(m.key, true) }),
+    el("td", { className: "num", textContent: num(m.achievements) }),
+    el("td", { className: "num", textContent: num(m.perfectGames) }))));
+
+  $("recentList").replaceChildren(...(H.recent.length ? H.recent.map(r => {
+    const icon = r.icon ? el("img", { className: "ach-icon", src: r.icon, loading: "lazy", alt: "" }) : el("div", { className: "ach-icon blank", textContent: "✓" });
+    if (r.icon) icon.onerror = () => icon.replaceWith(el("div", { className: "ach-icon blank", textContent: "✓" }));
+    return el("div", { className: "recent", onclick: () => openGame(r.appid) },
+      icon,
+      el("div", { className: "text" },
+        el("div", { className: "title", textContent: r.name }),
+        el("div", { className: "desc", textContent: r.game })),
+      r.percent != null ? el("span", { className: "pct " + rarityClass(r.percent), textContent: r.percent.toFixed(1) + "%" }) : null,
+      el("span", { className: "muted small when", textContent: ago(r.time), title: dateStr(r.time) }));
+  }) : [el("div", { className: "empty", style: "border:none", textContent: "No unlocked achievements yet." })]));
+}
+
+/** Bar chart: achievements per month for the last 12 months (one series, so no legend). */
+function renderMonthChart(months) {
+  const box = $("monthChart");
+  const max = Math.max(1, ...months.map(m => m.achievements));
+  const step = niceStep(max / 4);
+  const top = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = 0; v <= top; v += step) ticks.push(v);
+  const total = months.reduce((a, m) => a + m.achievements, 0);
+  $("chartNote").textContent = `${num(total)} in the last 12 months`;
+
+  // Direct labels only on the highest month and the current month.
+  const best = months.reduce((b, m, i) => (m.achievements > months[b].achievements ? i : b), 0);
+  const last = months.length - 1;
+  const tip = el("div", { className: "chart-tip", hidden: true });
+  const plot = el("div", { className: "plot" },
+    ...ticks.map(v => el("div", { className: "grid-line", style: `bottom:${(v / top) * 100}%` },
+      el("span", { textContent: num(v) }))),
+    el("div", { className: "bars" }, ...months.map((m, i) => {
+      const col = el("div", { className: "col", tabIndex: 0,
+        "aria-label": `${monthName(m.key, true)}: ${m.achievements} achievements, ${m.perfectGames} games to 100%` },
+        el("div", { className: "bar-fill" + (i === last ? " now" : ""), style: `height:${(m.achievements / top) * 100}%` },
+          (i === best || i === last) && m.achievements ? el("span", { className: "val", textContent: num(m.achievements) }) : null));
+      const showTip = () => {
+        tip.replaceChildren(el("b", { textContent: monthName(m.key, true) }),
+          el("div", { textContent: `${num(m.achievements)} achievement${m.achievements === 1 ? "" : "s"}` }),
+          m.perfectGames ? el("div", { textContent: `${m.perfectGames} game${m.perfectGames === 1 ? "" : "s"} to 100% ★` }) : null);
+        tip.hidden = false;
+        const r = col.getBoundingClientRect(), p = plot.getBoundingClientRect();
+        tip.style.left = `${r.left - p.left + r.width / 2}px`;
+      };
+      col.addEventListener("mouseenter", showTip);
+      col.addEventListener("focus", showTip);
+      col.addEventListener("mouseleave", () => { tip.hidden = true; });
+      col.addEventListener("blur", () => { tip.hidden = true; });
+      return col;
+    })),
+    tip);
+  const labels = el("div", { className: "x-labels" }, ...months.map(m => el("div", {},
+    el("span", { textContent: monthName(m.key) }),
+    m.perfectGames ? el("small", { textContent: "★" + m.perfectGames, title: `${m.perfectGames} game(s) to 100%` }) : null)));
+  box.replaceChildren(plot, labels);
+}
+
+/** Badge for how hard the achievements you still need are. */
+function leftBadge(g) {
+  const badge = diffBadge(g.difficultyLeft);
+  if (badge) badge.title = `What you still need: ${badge.title.toLowerCase()}`;
+  return badge;
+}
+
+// ---------- Plan ----------
+function planItem(g) {
+  const left = g.total - g.unlocked;
+  return el("div", { className: "item", onclick: () => openGame(g.id) },
+    cover(g, "thumb"),
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: g.name, title: g.name }),
+      el("div", { className: "meta", textContent: `${pct(g.pct)} done · ${left} achievement${left === 1 ? "" : "s"} left` }),
+      bar(g.pct),
+      leftBadge(g)),
+    el("div", { className: "hours" }, "~" + fmtH(g.left), el("small", { textContent: `of ${fmtH(g.length)}` })));
+}
+
+function fillList(box, list, emptyText) {
+  const max = 25;
+  const items = list.slice(0, max).map(planItem);
+  if (list.length > max) items.push(el("div", { className: "muted small", textContent: `+ ${list.length - max} more` }));
+  box.replaceChildren(...(items.length ? items : [el("div", { className: "empty", textContent: emptyText })]));
+}
+
+function renderPlan() {
+  $("weekdayMax").value = D.weekdayMax;
+  const none = "No games here yet. Add game lengths below.";
+  fillList($("weekdayList"), games(D.weekday), none);
+  fillList($("weekendList"), games(D.weekend), none);
+
+  const list = games(D.noLength).slice(0, 20);
+  $("noLengthList").replaceChildren(...(list.length ? list.map(lengthRow)
+    : [el("div", { className: "empty", style: "border:none", textContent: "Every unfinished game has a length. Nice!" })]));
+}
+
+function lengthRow(g) {
+  const input = el("input", { type: "number", min: "0.5", step: "0.5", placeholder: "hours" });
+  const save = async () => {
+    const h = parseFloat(input.value);
+    if (!(h > 0)) { toast("Type the number of hours first.", "error"); return; }
+    try {
+      setData(await call("set_length", { appid: g.id, hours: h }));
+      toast(`Saved: ${g.name} takes ${h} h to 100%.`, "ok");
+    } catch { }
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+  return el("div", { className: "len-row" },
+    el("div", { className: "name", textContent: g.name, title: g.name, onclick: () => openGame(g.id) }),
+    el("div", { className: "pct", textContent: pct(g.pct) }),
+    el("button", { className: "link", textContent: "Look up", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
+    input,
+    el("button", { className: "btn small", textContent: "Save", onclick: save }));
+}
+
+$("weekdayMax").addEventListener("change", async () => {
+  const h = parseFloat($("weekdayMax").value);
+  if (!(h > 0)) return;
+  try { setData(await call("set_weekday_max", { hours: h })); } catch { }
+});
+
+// ---------- All games ----------
+let sortKey = "minutes", sortDir = -1;
+
+function renderGames() {
+  const q = $("search").value.toLowerCase();
+  const f = $("filter").value;
+  const rows = D.games.filter(g => {
+    if (q && !g.name.toLowerCase().includes(q)) return false;
+    if (f === "hidden") return g.hidden;
+    if (g.hidden) return false;
+    if (f === "ach") return g.total > 0;
+    if (f === "todo") return g.total > 0 && g.unlocked < g.total;
+    if (f === "perfect") return g.total > 0 && g.unlocked === g.total;
+    if (f === "easy") return g.total > 0 && g.unlocked < g.total && g.difficultyLeft != null && g.difficultyLeft <= 4.5;
+    return true;
+  });
+  rows.sort((a, b) => {
+    if (sortKey === "name") return sortDir * a.name.localeCompare(b.name);
+    const x = a[sortKey], y = b[sortKey];
+    if (x == null || y == null) return (x == null) - (y == null); // empty values always at the bottom
+    return sortDir * (x - y);
+  });
+  $("gameCount").textContent = f === "hidden" && !rows.length
+    ? "No hidden games. Open a game and click “Hide game” to hide it."
+    : `${rows.length} games`;
+  document.querySelectorAll("th[data-sort]").forEach(th => {
+    th.classList.toggle("sorted", th.dataset.sort === sortKey);
+    th.classList.toggle("asc", sortDir === 1);
+  });
+  $("rows").replaceChildren(...rows.map(g => {
+    const perfect = g.total > 0 && g.unlocked === g.total;
+    const comp = g.total > 0
+      ? el("td", {}, bar(g.pct, perfect ? "gold" : ""), `${pct(g.pct)}  (${g.unlocked}/${g.total})`)
+      : el("td", { className: "muted", textContent: g.loaded ? "No achievements" : "Not loaded yet" });
+    return el("tr", { onclick: () => openGame(g.id) },
+      el("td", { className: "game-name", title: g.name }, g.name, perfect ? el("span", { className: "star", textContent: "★" }) : null),
+      el("td", { className: "num", textContent: hours(g.minutes) }),
+      comp,
+      el("td", {}, diffBadge(g.difficulty)),
+      el("td", { className: "num", textContent: g.left == null ? "" : "~" + fmtH(g.left) }),
+      el("td", { className: "num " + (g.rarestLeft != null && g.rarestLeft < 1 ? "rare" : "muted"),
+        textContent: g.rarestLeft == null ? "" : g.rarestLeft.toFixed(1) + "%" }),
+      el("td", { className: "num muted", textContent: dateStr(g.lastPlayed) }));
+  }));
+}
+document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
+  const k = th.dataset.sort;
+  // First click: names A→Z and difficulty easiest first; numbers biggest first.
+  sortDir = k === sortKey ? -sortDir : (k === "name" || k === "difficulty" ? 1 : -1);
+  sortKey = k;
+  renderGames();
+});
+$("search").oninput = renderGames;
+$("filter").onchange = renderGames;
+
+// ---------- Game details ----------
+let openGameId = null;
+
+async function openGame(id) {
+  let g;
+  try { g = await call("get_game", { appid: id }); } catch { return; }
+  renderGame(g, true);
+}
+
+/** Fills the game details window. `fresh` = a new game was opened (scroll to the top). */
+function renderGame(g, fresh) {
+  const keepScroll = fresh ? 0 : $("dlgBody").scrollTop;
+  openGameId = g.id;
+  $("dlgBanner").style.backgroundImage = `url(${JSON.stringify(gameImg(g))})`;
+  const pctNow = g.total ? g.unlocked / g.total : 0;
+
+  const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: g.length ?? "" });
+  const saveLength = async () => {
+    const h = parseFloat(input.value || "0");
+    if (!(h >= 0)) return;
+    try {
+      setData(await call("set_length", { appid: g.id, hours: h }));
+      toast(h ? `Saved: ${g.name} takes ${h} h to 100%.` : "Length removed.", "ok");
+      openGame(g.id);
+    } catch { }
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") saveLength(); });
+
+  const body = [
+    el("h2", { textContent: g.name }),
+    el("div", { className: "dlg-stats" },
+      el("span", {}, "Playtime ", el("b", { textContent: hours(g.minutes) })),
+      g.total ? el("span", {}, "Achievements ", el("b", { textContent: `${g.unlocked} / ${g.total}  (${pct(pctNow)})` })) : null,
+      g.left != null ? el("span", {}, "Time left ", el("b", { textContent: "~" + fmtH(g.left) })) : null,
+      el("span", {}, "Last played ", el("b", { textContent: dateStr(g.lastPlayed) }))),
+    g.total ? bar(pctNow, g.unlocked === g.total ? "gold big" : "big") : null,
+    difficultyBox(g),
+    el("div", { className: "dlg-actions" },
+      el("span", { className: "muted", textContent: "Hours to 100%:" }), input,
+      el("button", { className: "btn small", textContent: "Save", onclick: saveLength }),
+      el("button", { className: "link", textContent: "Look up", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
+      el("span", { className: "sep" }),
+      el("button", { className: "btn small", textContent: "Store page", onclick: () => call("open_store_page", { appid: g.id }).catch(() => { }) }),
+      g.total ? el("button", { className: "btn small", textContent: "Achievement guides", onclick: () => call("open_guides_page", { appid: g.id }).catch(() => { }) }) : null),
+    el("div", { className: "dlg-actions" }, ...gameButtons(g)),
+  ];
+
+  const todo = g.locked ? g.locked.filter(a => !a.impossible) : [];
+  const impossible = g.locked ? g.locked.filter(a => a.impossible) : [];
+  if (!g.loaded) {
+    body.push(el("p", { className: "muted", textContent: "Achievements are not loaded yet. Click Refresh to try again." }));
+  } else if (!g.locked.length && !g.unlockedList.length) {
+    body.push(el("p", { className: "muted", textContent: "This game has no achievements." }));
+  } else {
+    body.push(el("div", { className: "friends-box", id: "dlgFriends", hidden: true }));
+    if (todo.length) {
+      body.push(el("div", { className: "ach-head" }, el("h3", { textContent: `Still to do (${todo.length})` }),
+        el("span", { className: "muted small", textContent: "easiest first · % = players who have it · ▶ and 🔍 find a guide" })));
+      body.push(...todo.map(a => achRow(a, g)));
+    } else {
+      body.push(el("p", { className: "done", style: "margin-top:20px", textContent: "★ You have every achievement in this game!" }));
+    }
+    if (impossible.length) {
+      body.push(el("div", { className: "ach-head" }, el("h3", { textContent: `Marked impossible (${impossible.length})` }),
+        el("span", { className: "muted small", textContent: "not counted for 100%" })));
+      body.push(...impossible.map(a => achRow(a, g)));
+    }
+    if (g.unlockedList.length) {
+      const det = el("details", {}, el("summary", { textContent: `Unlocked (${g.unlockedList.length})` }));
+      det.append(...g.unlockedList.map(a => achRow(a, g)));
+      if (!todo.length) det.open = true;
+      body.push(det);
+    }
+  }
+  $("dlgBody").replaceChildren(...body.filter(Boolean));
+  $("dlgBody").scrollTop = keepScroll;
+  if (!$("gameDialog").open) $("gameDialog").showModal();
+  if (fresh) gameFriends = null;
+  if (gameFriends?.appid === g.id) fillGameFriends();
+  else if (fresh && g.total) loadGameFriends(g.id);
+}
+
+/** "Make this a goal" and "Hide game" buttons. */
+function gameButtons(g) {
+  const out = [];
+  if (g.total && g.unlocked < g.total) {
+    const goal = (D?.goals || []).find(x => x.type === "finishGame" && x.appid === g.id);
+    out.push(goal
+      ? el("span", { className: "muted small", textContent: "✓ This game is one of your goals" + (goal.reward ? ` (reward: ${goal.reward.name})` : "") })
+      : el("button", { className: "btn small", textContent: "★ Make 100% a goal", onclick: () => openGoalDialog({ appid: g.id }) }));
+  }
+  out.push(el("span", { className: "sep" }));
+  out.push(el("button", { className: "btn small ghost hide-btn", textContent: g.hidden ? "Show this game again" : "Hide game",
+    title: g.hidden ? "" : "Hidden games are left out of all lists and counts (for example tools, demos or games you'll never play)",
+    onclick: async () => {
+      try {
+        setData(await call("set_hidden", { appid: g.id, hidden: !g.hidden }));
+        toast(g.hidden ? `${g.name} is shown again.` : `${g.name} is hidden. Find it under All games → Hidden games.`, "ok");
+        openGame(g.id);
+      } catch { }
+    } }));
+  return out;
+}
+
+/** Friends who own this game, with their progress. Only when friends were loaded once. */
+let gameFriends = null; // { appid, friends } for the open game (kept when the window redraws)
+
+async function loadGameFriends(appid) {
+  if (!friendsData) return;
+  let res;
+  try { res = await invoke("friends_for_game", { appid }); } catch { return; }
+  if (openGameId !== appid) return;
+  gameFriends = { appid, friends: res.friends };
+  fillGameFriends();
+}
+
+function fillGameFriends() {
+  const box = $("dlgFriends");
+  const list = gameFriends.friends;
+  if (!box || !list.length) return;
+  box.hidden = false;
+  box.replaceChildren(
+    el("div", { className: "muted small", textContent: `Friends who own this game (${list.length})` }),
+    el("div", { className: "chips" }, ...list.slice(0, 24).map(f => {
+      const done = f.total ? f.unlocked / f.total : null;
+      return el("span", { className: "chip" + (done === 1 ? " gold" : ""), title: f.name },
+        el("img", { src: f.avatar || "logo.png", alt: "" }),
+        f.name,
+        el("b", { textContent: done == null ? "–" : pct(done) }));
+    })));
+}
+
+/** "How hard is 100%?" block in the game details window. */
+function difficultyBox(g) {
+  if (g.difficulty == null) return null;
+  const parts = [];
+  if (g.rarest != null) parts.push(`The rarest achievement is owned by ${g.rarest < 0.1 ? "less than 0.1" : g.rarest.toFixed(1)}% of players.`);
+  if (g.total >= 100) parts.push(`${g.total} achievements is a long grind.`);
+  if (g.difficultyLeft != null && g.unlocked > 0) {
+    const { label } = diffLevel(g.difficultyLeft);
+    parts.push(`What you still need: ${g.difficultyLeft.toFixed(1)} (${label}).`);
+  }
+  return el("div", { className: "diff-box" },
+    el("span", { className: "muted", textContent: "Difficulty to 100%" }),
+    diffBadge(g.difficulty),
+    el("span", { className: "why", textContent: parts.join(" ") }));
+}
+
+function achRow(a, g) {
+  const check = () => el("div", { className: "check", textContent: a.unlocked ? "✓" : "" });
+  let icon = check();
+  if (a.icon) {
+    icon = el("img", { className: "ach-icon", src: a.icon, loading: "lazy", alt: "" });
+    icon.onerror = () => icon.replaceWith(check());
+  }
+  const right = a.unlocked
+    ? el("span", { className: "muted small", textContent: dateStr(a.unlockTime) })
+    : el("span", { className: "pct " + rarityClass(a.percent), textContent: a.percent == null ? "?" : a.percent.toFixed(1) + "%" });
+  const title = el("div", { className: "title", textContent: a.name });
+  if (a.maybeImpossible) title.append(el("span", { className: "tag warn", textContent: "maybe impossible",
+    title: "Almost nobody has this. It may be broken or no longer available. If so, mark it as impossible." }));
+
+  let tools = null;
+  if (!a.unlocked) {
+    const guide = (video, label, text) => el("button", { className: "icon-btn", title: label, "aria-label": label, textContent: text,
+      onclick: () => call("open_achievement_guide", { game: g.name, achievement: a.name, video }).catch(() => { }) });
+    const mark = el("button", { className: "btn tiny" + (a.impossible ? "" : " ghost"),
+      textContent: a.impossible ? "Count it again" : "Impossible?",
+      title: a.impossible ? "" : "Mark as impossible to get (removed, broken, or an old event). It won't count for 100%.",
+      onclick: async () => {
+        try {
+          const res = await call("set_impossible", { appid: g.id, apiName: a.apiName, impossible: !a.impossible });
+          setData(res.dashboard);
+          renderGame(res.game, false);
+        } catch { }
+      } });
+    tools = el("div", { className: "ach-tools" },
+      a.impossible ? null : guide(true, "Find a video guide (YouTube)", "▶"),
+      a.impossible ? null : guide(false, "Search a guide on the web", "🔍"),
+      mark);
+  }
+  return el("div", { className: "ach" + (a.unlocked ? " got" : "") + (a.impossible ? " impossible" : "") },
+    icon,
+    el("div", { className: "text" },
+      title,
+      el("div", { className: "desc", textContent: a.description || "Hidden achievement" })),
+    tools,
+    right);
+}
+$("dlgClose").onclick = () => $("gameDialog").close();
+window.closeOnBackdropClick($("gameDialog")); // from settings.js
+
+// ---------- Friends ----------
+let friendsData = null;   // { syncedAt, friends: [...] } or null when never loaded
+let friendsBusy = false;
+
+listen("friends-progress", ({ payload }) => {
+  const { done, total } = payload;
+  const text = total ? `Loading… ${done} of ${total}` : "Loading…";
+  if (!$("compareView").hidden) $("compareStatus").textContent = text;
+  else $("friendsStatus").textContent = $("friendsInfo").textContent = text;
+});
+
+function renderFriends() {
+  const has = !!friendsData;
+  $("friendsIntro").hidden = has;
+  $("friendsMain").hidden = !has || !$("compareView").hidden;
+  if (!has) return;
+  const list = friendsData.friends;
+  const open = list.filter(f => !f.private).length;
+  $("friendsInfo").textContent = `${list.length} friends · ${open} with public game details · updated ${ago(friendsData.syncedAt)}`;
+  $("friendList").replaceChildren(...(list.length ? list.map(friendCard)
+    : [el("div", { className: "empty", textContent: "Steam says you have no friends on your list (or it is private)." })]));
+}
+
+function friendCard(f) {
+  const can = !f.private && f.shared > 0;
+  const meta = f.private ? "Game details are private"
+    : `${num(f.games)} games · ${num(f.shared)} with achievements you both own`;
+  return el("div", { className: "friend" + (f.private ? " private" : "") },
+    el("img", { src: f.avatar || "logo.png", alt: "" }),
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: f.name, title: f.name }),
+      el("div", { className: "meta", textContent: meta })),
+    can ? el("button", { className: "btn small", textContent: "Compare", onclick: () => compareFriend(f) })
+      : el("button", { className: "link small", textContent: "Profile", onclick: () => call("open_profile", { steamId: f.steamId }).catch(() => { }) }));
+}
+
+async function loadFriends() {
+  if (friendsBusy) return;
+  friendsBusy = true;
+  for (const b of ["btnLoadFriends", "btnReloadFriends"]) $(b).disabled = true;
+  $("friendsStatus").textContent = "Loading your friends list…";
+  try {
+    friendsData = await call("refresh_friends");
+    $("friendsStatus").textContent = "";
+  } catch (e) {
+    $("friendsStatus").textContent = String(e);
+  } finally {
+    friendsBusy = false;
+    for (const b of ["btnLoadFriends", "btnReloadFriends"]) $(b).disabled = false;
+    renderFriends();
+  }
+}
+
+let compareData = null;
+async function compareFriend(f) {
+  if (friendsBusy) return;
+  friendsBusy = true;
+  $("friendsMain").hidden = true;
+  $("compareView").hidden = false;
+  $("compareHead").replaceChildren(compareHeader(f));
+  $("compareCards").replaceChildren();
+  $("compareList").replaceChildren();
+  $("compareStatus").textContent = "Loading…";
+  try {
+    compareData = await call("compare_friend", { steamId: f.steamId });
+    $("compareStatus").textContent = "";
+    renderCompare();
+  } catch (e) {
+    $("compareStatus").textContent = String(e);
+  } finally {
+    friendsBusy = false;
+  }
+}
+
+function compareHeader(f) {
+  return el("div", { className: "vs" },
+    el("div", { className: "who" }, el("img", { src: D.avatar || "logo.png", alt: "" }), el("b", { textContent: D.persona || "You" })),
+    el("span", { className: "muted", textContent: "vs" }),
+    el("div", { className: "who" }, el("img", { src: f.avatar || "logo.png", alt: "" }), el("b", { textContent: f.name })),
+    el("span", { className: "spacer" }),
+    el("button", { className: "link small", textContent: "Steam profile", onclick: () => call("open_profile", { steamId: f.steamId }).catch(() => { }) }));
+}
+
+function renderCompare() {
+  const rows = compareData.rows.map(r => ({
+    ...r,
+    me: r.mine.total ? r.mine.unlocked / r.mine.total : 0,
+    them: r.theirs && r.theirs.total ? r.theirs.unlocked / r.theirs.total : null,
+  }));
+  const known = rows.filter(r => r.them != null);
+  const ahead = known.filter(r => r.me > r.them + 1e-9).length;
+  const behind = known.filter(r => r.them > r.me + 1e-9).length;
+  const myPerfect = rows.filter(r => r.me === 1).length;
+  const theirPerfect = known.filter(r => r.them === 1).length;
+  const name = compareData.friend.name;
+  $("compareCards").replaceChildren(
+    card(num(rows.length), "", "games you both own (with achievements)"),
+    card(num(ahead), "", "games where you are ahead"),
+    card(num(behind), "", `games where ${name} is ahead`),
+    card(`${myPerfect} : ${theirPerfect}`, "", `games at 100% (you : ${name})`));
+
+  const sort = $("compareSort").value;
+  rows.sort((a, b) => {
+    if (sort === "name") return a.name.localeCompare(b.name);
+    if (a.them == null || b.them == null) return (a.them == null) - (b.them == null); // unknown at the bottom
+    const d = r => r.them - r.me;
+    return sort === "behind" ? d(b) - d(a) : d(a) - d(b);
+  });
+  $("compareList").replaceChildren(...(rows.length ? rows.map(r => {
+    const g = byId.get(r.appid) || { id: r.appid, img: r.image, name: r.name };
+    const diff = r.them == null ? "" : r.me > r.them ? "you lead" : r.them > r.me ? `${name} leads` : "tied";
+    return el("div", { className: "cmp-row", onclick: () => openGame(r.appid) },
+      cover(g, "thumb"),
+      el("div", { className: "name", textContent: r.name, title: r.name }),
+      el("div", { className: "cmp-bars" },
+        el("div", {}, el("span", { className: "who-label", textContent: "You" }), bar(r.me, r.me === 1 ? "gold" : ""), el("span", { className: "v", textContent: pct(r.me) })),
+        el("div", {}, el("span", { className: "who-label", textContent: name }),
+          r.them == null ? el("span", { className: "muted small", textContent: "unknown (private game)" }) : bar(r.them, "them" + (r.them === 1 ? " gold" : "")),
+          r.them == null ? null : el("span", { className: "v", textContent: pct(r.them) }))),
+      el("span", { className: "muted small lead", textContent: diff }));
+  }) : [el("div", { className: "empty", style: "border:none", textContent: "You don't share any games with achievements." })]));
+}
+
+$("btnLoadFriends").onclick = loadFriends;
+$("btnReloadFriends").onclick = loadFriends;
+$("btnPrivacy").onclick = () => call("open_privacy_page").catch(() => { });
+$("btnCompareBack").onclick = () => { if (friendsBusy) return; $("compareView").hidden = true; renderFriends(); };
+$("compareSort").onchange = () => compareData && renderCompare();
+
+// ---------- Discover (games to buy) ----------
+let suggestions = null;   // { created, items } or null
+let finding = false;
+
+listen("suggest-status", ({ payload }) => { if (finding) $("discoverStatus").textContent = payload; });
+
+function renderDiscover() {
+  const items = suggestions?.items || [];
+  $("btnFindGames").textContent = suggestions ? "Find new suggestions" : "Find games for me";
+  if (!finding) $("discoverStatus").textContent = suggestions ? `Found ${ago(suggestions.created)}.` : "";
+  $("suggestList").replaceChildren(...(suggestions && !items.length
+    ? [el("div", { className: "empty", textContent: "Nothing found this time. Play a few more games and try again." })]
+    : items.map(suggestCard)));
+}
+
+function suggestCard(s) {
+  const g = { id: s.appid, img: s.image, name: s.name };
+  const c = cover(g, "cover");
+  if (s.price) c.append(el("span", { className: "pct price", textContent: s.price }));
+  const facts = [
+    `👍 ${Math.round(s.reviewPercent)}% of ${num(s.reviewCount)} reviews`,
+    `${s.achievements} achievements`,
+  ].join(" · ");
+  return el("div", { className: "gcard suggest" }, c,
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: s.name, title: s.name }),
+      el("div", { className: "meta", textContent: facts }),
+      el("div", { className: "meta because" }, "Because you played ",
+        el("b", { textContent: s.becauseName })),
+      s.tags.length ? el("div", { className: "tags" }, ...s.tags.map(t => el("span", { textContent: t }))) : null,
+      el("div", { className: "row-between" },
+        diffBadge(s.difficulty) || el("span", { className: "muted small", textContent: "Difficulty unknown" }),
+        el("span", {},
+          el("button", { className: "btn small ghost", textContent: "Store", onclick: () => call("open_store_page", { appid: s.appid }).catch(() => { }) }),
+          " ",
+          el("button", { className: "btn small", textContent: "🎁 Make it a reward",
+            title: "Pick one of your games to finish first. When it's 100%, you buy this game.",
+            onclick: () => openGoalDialog({ reward: { appid: s.appid, name: s.name, image: s.image, price: s.price } }) })))));
+}
+
+$("btnFindGames").onclick = async () => {
+  if (finding) return;
+  finding = true;
+  $("btnFindGames").disabled = true;
+  $("discoverStatus").textContent = "Looking at the games you play most…";
+  try {
+    suggestions = await call("find_suggestions");
+  } catch { /* message shown */ }
+  finding = false;
+  $("btnFindGames").disabled = false;
+  renderDiscover();
+};
+
+/** Friends and suggestions saved earlier (no internet needed). */
+async function loadSaved() {
+  try { friendsData = await invoke("get_friends"); } catch { friendsData = null; }
+  try { suggestions = await invoke("get_suggestions"); } catch { suggestions = null; }
+  renderFriends();
+  renderDiscover();
+}
+
+// ---------- Tabs & menu ----------
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
+  window.scrollTo(0, 0);
+});
+$("profileBtn").onclick = e => { e.stopPropagation(); $("profileBtn").classList.toggle("open"); };
+document.addEventListener("click", () => $("profileBtn").classList.remove("open"));
+$("btnFullSync").onclick = () => runSync(true, false);
+$("btnSignOut").onclick = async () => {
+  if (!confirm("Sign out? This removes your account, key and downloaded games from this computer.")) return;
+  try {
+    await call("sign_out");
+    D = null;
+    friendsData = suggestions = compareData = null;
+    $("compareView").hidden = true;
+    renderFriends();
+    renderDiscover();
+    if (window.Look) window.Look.onData(null); // forget the old account's background picture
+    document.dispatchEvent(new Event("app-signout"));
+    setup = { hasProfile: false, hasKey: false };
+    $("apiKey").value = "";
+    renderSetup();
+    show("setup");
+  } catch { }
+};
+
+start();

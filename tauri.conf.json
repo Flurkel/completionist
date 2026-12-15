@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Completionist",
+  "version": "0.3.0",
+  "identifier": "com.flurkel.completionist",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Completionist — your road to 100%",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 620,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "publisher": "Flurkel",
+    "shortDescription": "Your road to 100% in every Steam game",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhERjYwQTJCRDhFMzNGMDYKUldRR1ArUFlLd3IyamJPa01YbDl6dnpVcjhJdnJxQzRWb2FCdzI2Ly90YTVOTTRiQ05hUGtxU3UK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

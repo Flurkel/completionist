@@ -1,0 +1,200 @@
+//! Compare with Steam friends. Needs your friends list to be public; friends with a
+//! private profile are shown as "private" and skipped.
+
+use crate::pool::run_parallel;
+use crate::steam::{PlayerAchievements, Steam};
+use crate::store::{self, Library};
+use crate::sync::now;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Achievement results are reused for this long before we ask Steam again.
+const FRESH_FOR: u64 = 6 * 3600;
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct FriendsData {
+    /// Whose friends these are (sign in as someone else → start over).
+    pub owner: String,
+    pub synced_at: u64,
+    pub friends: Vec<Friend>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Friend {
+    pub steam_id: String,
+    pub name: String,
+    pub avatar: String,
+    /// Their game details are private: we can't see their games.
+    pub private: bool,
+    /// (app id, minutes played)
+    pub games: Vec<(u32, u64)>,
+    /// Their achievements per game, as far as we loaded them.
+    #[serde(default)]
+    pub progress: BTreeMap<u32, FriendProgress>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub struct FriendProgress {
+    pub unlocked: usize,
+    pub total: usize,
+    pub checked_at: u64,
+}
+
+impl Friend {
+    pub fn owns(&self, appid: u32) -> bool {
+        self.games.iter().any(|(id, _)| *id == appid)
+    }
+}
+
+pub fn load() -> Result<FriendsData, String> {
+    store::read_data("friends.json")
+}
+
+fn save(data: &FriendsData) -> Result<(), String> {
+    store::write_data("friends.json", data)
+}
+
+pub fn delete() -> Result<(), String> {
+    store::remove_data("friends.json")
+}
+
+/// Loads your friends list, their names and their games. Keeps achievement results we
+/// already have. `on_progress(done, total)` is called while it works.
+pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, usize)) -> Result<FriendsData, String> {
+    let ids = steam.friend_list(my_id)?;
+    let players = steam.player_summaries(&ids)?;
+    let mut old: BTreeMap<String, Friend> = match load() {
+        Ok(d) if d.owner == my_id => d.friends.into_iter().map(|f| (f.steam_id.clone(), f)).collect(),
+        _ => BTreeMap::new(),
+    };
+
+    let total = players.len();
+    let mut friends: Vec<Option<Friend>> = vec![None; total];
+    let mut done = 0;
+    on_progress(0, total);
+    run_parallel(
+        &players,
+        |p| steam.owned_games(&p.steamid),
+        |i, owned| {
+            let p = &players[i];
+            let progress = old.remove(&p.steamid).map(|f| f.progress).unwrap_or_default();
+            friends[i] = Some(Friend {
+                steam_id: p.steamid.clone(),
+                name: p.personaname.clone(),
+                avatar: p.avatarfull.clone(),
+                private: owned.is_err(),
+                games: owned.unwrap_or_default().into_iter().map(|g| (g.appid, g.playtime_forever)).collect(),
+                progress,
+            });
+            done += 1;
+            on_progress(done, total);
+            true
+        },
+    );
+    let mut friends: Vec<Friend> = friends.into_iter().flatten().collect();
+    friends.sort_by_key(|f| (f.private, f.name.to_lowercase()));
+    let data = FriendsData { owner: my_id.to_string(), synced_at: now(), friends };
+    save(&data)?;
+    Ok(data)
+}
+
+/// Loads (if needed) the achievements of these (friend, game) pairs and saves them.
+fn load_progress(steam: &Steam, data: &mut FriendsData, pairs: Vec<(usize, u32)>, on_progress: &mut dyn FnMut(usize, usize)) {
+    let t = now();
+    let todo: Vec<(usize, u32, String)> = pairs
+        .into_iter()
+        .filter(|&(fi, appid)| data.friends[fi].progress.get(&appid).is_none_or(|p| t - p.checked_at > FRESH_FOR))
+        .map(|(fi, appid)| (fi, appid, data.friends[fi].steam_id.clone()))
+        .collect();
+    let total = todo.len();
+    let mut done = 0;
+    on_progress(0, total);
+    run_parallel(
+        &todo,
+        |(_, appid, id)| steam.player_achievements(id, *appid),
+        |i, result| {
+            let (fi, appid, _) = todo[i];
+            if let Ok(PlayerAchievements::List(list)) = result {
+                let unlocked = list.iter().filter(|a| a.achieved == 1).count();
+                data.friends[fi].progress.insert(appid, FriendProgress { unlocked, total: list.len(), checked_at: t });
+            }
+            done += 1;
+            on_progress(done, total);
+            true
+        },
+    );
+}
+
+/// Your friends who own this game, with their achievement progress.
+pub fn for_game(steam: &Steam, my_id: &str, appid: u32) -> Result<Vec<(Friend, Option<FriendProgress>)>, String> {
+    let mut data = load()?;
+    if data.owner != my_id || data.friends.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pairs: Vec<(usize, u32)> =
+        data.friends.iter().enumerate().filter(|(_, f)| !f.private && f.owns(appid)).map(|(i, _)| (i, appid)).collect();
+    load_progress(steam, &mut data, pairs, &mut |_, _| {});
+    save(&data)?;
+    let mut list: Vec<(Friend, Option<FriendProgress>)> = data
+        .friends
+        .into_iter()
+        .filter(|f| !f.private && f.owns(appid))
+        .map(|f| {
+            let p = f.progress.get(&appid).copied();
+            (f, p)
+        })
+        .collect();
+    list.sort_by(|a, b| {
+        let pct = |p: &Option<FriendProgress>| p.map(|p| p.unlocked as f64 / p.total.max(1) as f64).unwrap_or(-1.0);
+        pct(&b.1).total_cmp(&pct(&a.1))
+    });
+    Ok(list)
+}
+
+pub struct CompareRow {
+    pub appid: u32,
+    pub name: String,
+    pub image: String,
+    pub mine: (usize, usize),
+    pub theirs: Option<FriendProgress>,
+}
+
+/// Every game you both own (that has achievements): you vs. your friend.
+pub fn compare(
+    steam: &Steam,
+    library: &Library,
+    friend_id: &str,
+    on_progress: &mut dyn FnMut(usize, usize),
+) -> Result<(Friend, Vec<CompareRow>), String> {
+    let mut data = load()?;
+    if data.owner != library.steam_id {
+        return Err("Load your friends first.".into());
+    }
+    let fi = data.friends.iter().position(|f| f.steam_id == friend_id).ok_or("Friend not found.")?;
+    if data.friends[fi].private {
+        return Err(format!("{}'s game details are private.", data.friends[fi].name));
+    }
+    let shared: Vec<u32> = library
+        .games
+        .iter()
+        .filter(|g| !g.hidden && g.has_achievements() && data.friends[fi].owns(g.appid))
+        .map(|g| g.appid)
+        .collect();
+    load_progress(steam, &mut data, shared.iter().map(|&id| (fi, id)).collect(), on_progress);
+    save(&data)?;
+    let friend = data.friends.swap_remove(fi);
+    let rows = shared
+        .into_iter()
+        .filter_map(|appid| {
+            let g = library.games.iter().find(|g| g.appid == appid)?;
+            Some(CompareRow {
+                appid,
+                name: g.name.clone(),
+                image: g.image.clone(),
+                mine: (g.unlocked(), g.total()),
+                theirs: friend.progress.get(&appid).copied(),
+            })
+        })
+        .collect();
+    Ok((friend, rows))
+}

@@ -1,0 +1,81 @@
+// What changed in each version. Shown in "What's new" (profile menu) and used by the tour.
+// Newest version first. Every change needs a unique `id` (used for tester feedback).
+//
+// type: "new" | "better" | "fixed" | "changed" | "removed" | "problem" (known problem / might be worse)
+// tour (optional): where the tour points.
+//   tab:    open this tab first ("overview", "progress", "plan", "games", "friends", "discover")
+//   target: CSS selector of the thing to point at
+//   game:   true = open a game's details window first (selectors then look inside it)
+//   menu:   true = open the profile menu first
+window.CHANGELOG = [
+  {
+    version: "0.3.0",
+    date: "2026-12-15",
+    title: "Admin panel, test versions and this window",
+    changes: [
+      { id: "admin-panel", type: "new", title: "Admin panel",
+        text: "Only for you and the people you choose. Open it from your profile menu (top right). From here you load test versions, read what changed, and manage testers.",
+        tour: { menu: true, target: "#btnAdmin" } },
+      { id: "beta-channel", type: "new", title: "Test versions (beta)",
+        text: "New versions go to testers first. Everyone else keeps the normal version. In the admin panel, choose Beta to load the newest test version, and Stable to go back to the normal version. The app restarts into the version you choose.",
+        tour: { menu: true, target: "#btnAdmin" } },
+      { id: "whats-new", type: "new", title: "What's new + tour",
+        text: "This window. It opens by itself after an update and lists what is new, better, fixed or changed, and what might be a problem. “Show me” points at a change; “Take the tour” walks through all of them.",
+        tour: { menu: true, target: "#btnWhatsNew" } },
+      { id: "feedback", type: "new", title: "Feedback on every change (testers)",
+        text: "Testers can give every change a 👍 or 👎 and write a note. It is saved on this computer. Use “Copy my feedback” to send it on." },
+      { id: "testers", type: "new", title: "Choose your testers",
+        text: "In the admin panel, paste a friend's Steam profile link to add them as a tester or admin. The list is saved as testers.json in the app's GitHub project." },
+      { id: "update-pill", type: "better", title: "Update message in the top bar",
+        text: "When a new version is ready, a small “Update ready” button appears at the top. You no longer have to look in Settings.",
+        tour: { target: ".topbar .spacer" } },
+      { id: "github-needed", type: "problem", title: "Needs GitHub first",
+        text: "Test versions, updates and the online tester list only work after the app is on GitHub. Until then the admin panel says “not set up yet”." },
+      { id: "tester-check", type: "problem", title: "The tester check is not a lock",
+        text: "The app checks the tester list itself. Test installers on GitHub can still be downloaded by anyone who finds them. Real protection comes with the server (accounts) later." },
+    ],
+  },
+  {
+    version: "0.2.0",
+    date: "2026-12-15",
+    title: "Goals, progress, friends and game suggestions",
+    changes: [
+      { id: "goals", type: "new", title: "Goals",
+        text: "Set goals like “Unlock 30 achievements this month” or “100% this game”. A goal can have a reward: a new game you buy when you finish it.",
+        tour: { tab: "overview", target: ".goals-head" } },
+      { id: "progress-tab", type: "new", title: "Progress tab",
+        text: "Your streak (days in a row with an achievement), this week / month / year, a chart of achievements per month, and your newest achievements.",
+        tour: { tab: "progress", target: "#monthChart" } },
+      { id: "discover-tab", type: "new", title: "Discover: games to buy",
+        text: "Games like the ones you play most, with achievements and good reviews, not too hard to 100%. “Make it a reward” turns one into a goal reward.",
+        tour: { tab: "discover", target: "#tab-discover .intro" } },
+      { id: "friends-tab", type: "new", title: "Compare with friends",
+        text: "See who is ahead in the games you both own. Friends who own a game also show up in that game's window.",
+        tour: { tab: "friends", target: "#tab-friends" } },
+      { id: "ach-icons", type: "new", title: "Achievement icons",
+        text: "Every achievement now shows its picture (grey when you don't have it yet).",
+        tour: { game: true, target: "#dlgBody .ach" } },
+      { id: "guides", type: "new", title: "Guide buttons",
+        text: "▶ searches a video guide on YouTube, 🔍 searches the web, for exactly that achievement.",
+        tour: { game: true, target: "#dlgBody .ach-tools" } },
+      { id: "impossible", type: "new", title: "Mark achievements as impossible",
+        text: "Some achievements can't be earned anymore (removed events, bugs). Click “Impossible?” and it no longer counts for 100%. Very rare ones get a “maybe impossible” hint.",
+        tour: { game: true, target: "#dlgBody .ach-tools .btn.tiny" } },
+      { id: "hide-game", type: "new", title: "Hide games",
+        text: "Hide tools, demos or games you'll never play. They are left out of every count. All games → “Hidden games” shows them again.",
+        tour: { game: true, target: "#dlgBody .hide-btn" } },
+      { id: "autostart", type: "new", title: "Start with Windows + updates",
+        text: "In Settings (⚙) → App: start the app with Windows (minimized), and check for updates.",
+        tour: { target: "#btnSettings" } },
+      { id: "logo", type: "changed", title: "New logo",
+        text: "A mountain with a gold flag at the top: your road to 100%.",
+        tour: { target: ".topbar .brand" } },
+      { id: "installer", type: "better", title: "Real installer",
+        text: "The app can be installed with a normal setup file, and updates itself." },
+      { id: "friends-private", type: "problem", title: "Friends needs a public friends list",
+        text: "Steam only shares your friends when your Friends List is Public in your Steam privacy settings." },
+      { id: "discover-tags", type: "problem", title: "Suggestions are based on Steam tags",
+        text: "Suggestions come from the tags of your most-played games, so they can include multiplayer games or games you already decided against." },
+    ],
+  },
+];

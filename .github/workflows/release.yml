@@ -1,0 +1,62 @@
+# Builds the Windows installer and publishes it on GitHub.
+# Start it on github.com: Actions → Release → Run workflow (or push a tag like v0.4.0).
+#
+# The version comes from "version" in tauri.conf.json:
+#   - with a dash (0.4.0-beta.1) → a BETA: a "pre-release" that only testers get
+#     (they choose "Beta" in the app's admin panel).
+#   - without a dash (0.4.0)      → a normal version for everyone.
+# The app finds updates through the latest.json file attached to each release.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content tauri.conf.json -Raw | ConvertFrom-Json).version
+          $beta = $v.Contains('-')
+          if ($beta) {
+            $name = "Completionist v$v (BETA, testers only)"
+            $body = "Test version. Testers get it from the admin panel in the app (choose Beta). Normal users keep the normal version."
+          } else {
+            $name = "Completionist v$v"
+            $body = "Download the file ending in -setup.exe below and open it. If Windows says 'Windows protected your PC', click More info, then Run anyway. Already installed? The app updates itself."
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "beta=$($beta.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "body=$body" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v (beta: $beta)"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build installer and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The secret key that signs updates (made with `cargo tauri signer generate`).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: ${{ steps.ver.outputs.name }}
+          releaseBody: ${{ steps.ver.outputs.body }}
+          releaseDraft: false
+          prerelease: ${{ steps.ver.outputs.beta == 'true' }}
+          includeUpdaterJson: true

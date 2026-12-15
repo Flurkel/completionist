@@ -1,0 +1,14 @@
+//! Shared code for the desktop app (src/main.rs) and the command-line tool (src/bin/cli.rs).
+
+pub mod dashboard;
+pub mod friends;
+pub mod history;
+pub mod suggest;
+pub mod openid;
+pub mod pool;
+pub mod release;
+pub mod stats;
+pub mod steam;
+pub mod store;
+pub mod sync;
+pub mod text;

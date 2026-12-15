@@ -1,0 +1,737 @@
+// In the finished app, don't show a black console window next to the app window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! The desktop app. The window shows the pages in the ui/ folder; the buttons there
+//! call the `#[tauri::command]` functions below.
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use steam_tracker::steam::Steam;
+use steam_tracker::release::{self, Feedback, Role, TesterList};
+use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
+use steam_tracker::sync::{self, SyncEvent};
+use steam_tracker::{dashboard, friends, openid, suggest};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+/// True while a sync is running, so it can't run twice at the same time.
+static SYNCING: AtomicBool = AtomicBool::new(false);
+
+/// "Start with Windows" opens the app with this, so it starts minimized.
+const MINIMIZED_ARG: &str = "--minimized";
+
+fn main() {
+    tauri::Builder::default()
+        // Must be first: opening the app a second time shows the open window instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_autostart::Builder::new().args([MINIMIZED_ARG]).build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            store::set_data_dir(app.path().app_data_dir()?);
+            if std::env::args().any(|a| a == MINIMIZED_ARG)
+                && let Some(window) = app.get_webview_window("main")
+            {
+                let _ = window.minimize();
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_setup,
+            sign_in,
+            use_profile_link,
+            open_key_page,
+            save_key,
+            sync_now,
+            get_dashboard,
+            get_game,
+            set_length,
+            set_weekday_max,
+            open_store_page,
+            open_guides_page,
+            open_achievement_guide,
+            open_length_lookup,
+            open_profile,
+            open_privacy_page,
+            set_hidden,
+            set_impossible,
+            add_goal,
+            remove_goal,
+            get_suggestions,
+            find_suggestions,
+            get_friends,
+            refresh_friends,
+            friends_for_game,
+            compare_friend,
+            get_app_info,
+            set_autostart,
+            check_update,
+            install_update,
+            get_role,
+            set_channel,
+            save_feedback,
+            get_feedback,
+            open_data_folder,
+            find_person,
+            open_testers_page,
+            sign_out,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the app");
+}
+
+/// Runs slow work (internet, files) on its own thread, so the window never freezes.
+async fn background<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::spawn(work).join().unwrap_or_else(|_| Err("Something went wrong inside the app.".into()))
+    })
+    .await;
+    joined.unwrap_or_else(|e| Err(e.to_string()))
+}
+
+/// Opens a web page in the normal browser.
+fn open_in_browser(url: &str) -> Result<(), String> {
+    let result = if cfg!(windows) {
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
+    };
+    result.map(|_| ()).map_err(|e| format!("Could not open the browser: {e}"))
+}
+
+fn open_search(base: &str, param: &str, query: &str) -> Result<(), String> {
+    let url = reqwest::Url::parse_with_params(base, &[(param, query)]).map_err(|e| e.to_string())?;
+    open_in_browser(url.as_str())
+}
+
+/// The Steam connection and your SteamID, for features that need the internet.
+fn steam_and_library() -> Result<(Steam, Library), String> {
+    let settings = store::load_settings()?;
+    if settings.api_key.is_empty() {
+        return Err("Finish the setup first.".into());
+    }
+    let library = store::load_library()?.ok_or("Load your games first.")?;
+    Ok((Steam::new(settings.api_key)?, library))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Setup {
+    has_profile: bool,
+    has_key: bool,
+    has_library: bool,
+    persona: String,
+    avatar: String,
+}
+
+#[tauri::command]
+async fn get_setup() -> Result<Setup, String> {
+    background(|| {
+        let settings = store::load_settings()?;
+        let library = store::load_library()?;
+        Ok(Setup {
+            has_profile: !settings.profile.is_empty(),
+            has_key: !settings.api_key.is_empty(),
+            has_library: library.is_some(),
+            persona: library.as_ref().map(|l| l.persona.clone()).unwrap_or_default(),
+            avatar: library.map(|l| l.avatar).unwrap_or_default(),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sign_in() -> Result<String, String> {
+    background(|| {
+        let steam_id = openid::sign_in(open_in_browser)?;
+        let mut settings = store::load_settings()?;
+        settings.profile = steam_id.clone();
+        store::save_settings(&settings)?;
+        Ok(steam_id)
+    })
+    .await
+}
+
+/// Backup for "Sign in with Steam": paste a profile link instead.
+#[tauri::command]
+async fn use_profile_link(link: String) -> Result<(), String> {
+    background(move || {
+        let link = link.trim().to_string();
+        if !link.contains("steamcommunity.com/") && !(link.len() == 17 && link.chars().all(|c| c.is_ascii_digit())) {
+            return Err("Paste a link like https://steamcommunity.com/id/yourname".into());
+        }
+        let mut settings = store::load_settings()?;
+        settings.profile = link;
+        store::save_settings(&settings)
+    })
+    .await
+}
+
+#[tauri::command]
+fn open_key_page() -> Result<(), String> {
+    open_in_browser("https://steamcommunity.com/dev/apikey")
+}
+
+#[tauri::command]
+fn open_store_page(appid: u32) -> Result<(), String> {
+    open_in_browser(&format!("https://store.steampowered.com/app/{appid}"))
+}
+
+#[tauri::command]
+fn open_guides_page(appid: u32) -> Result<(), String> {
+    open_in_browser(&format!("https://steamcommunity.com/app/{appid}/guides/?requiredtags[]=Achievements"))
+}
+
+/// Searches a guide for one achievement: on YouTube (`video`) or the web.
+#[tauri::command]
+fn open_achievement_guide(game: String, achievement: String, video: bool) -> Result<(), String> {
+    let query = format!("{game} \"{achievement}\" achievement guide");
+    if video {
+        open_search("https://www.youtube.com/results", "search_query", &query)
+    } else {
+        open_search("https://www.google.com/search", "q", &query)
+    }
+}
+
+/// Searches the game on HowLongToBeat, to find how long it takes to 100%.
+#[tauri::command]
+fn open_length_lookup(name: String) -> Result<(), String> {
+    open_search("https://howlongtobeat.com/", "q", &name)
+}
+
+#[tauri::command]
+fn open_profile(steam_id: String) -> Result<(), String> {
+    if steam_id.len() != 17 || !steam_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Not a SteamID.".into());
+    }
+    open_in_browser(&format!("https://steamcommunity.com/profiles/{steam_id}"))
+}
+
+/// Steam's privacy settings page (to make the friends list public).
+#[tauri::command]
+fn open_privacy_page() -> Result<(), String> {
+    open_in_browser("https://steamcommunity.com/my/edit/settings")
+}
+
+/// Checks the key with Steam and saves it. Returns the Steam display name.
+#[tauri::command]
+async fn save_key(key: String) -> Result<String, String> {
+    background(move || {
+        let key = key.trim().to_string();
+        if key.len() != 32 || !key.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("That doesn't look like a Steam API key. It should be 32 letters and numbers.".into());
+        }
+        let mut settings = store::load_settings()?;
+        if settings.profile.is_empty() {
+            return Err("Sign in with Steam first.".into());
+        }
+        let steam = Steam::new(key.clone())?;
+        let steam_id = steam
+            .resolve_steam_id(&settings.profile)
+            .map_err(|e| format!("Steam did not accept this key. {e}"))?;
+        let (persona, _) = steam
+            .player_summary(&steam_id)
+            .map_err(|e| format!("Steam did not accept this key. {e}"))?;
+        settings.api_key = key;
+        settings.profile = steam_id;
+        store::save_settings(&settings)?;
+        Ok(persona)
+    })
+    .await
+}
+
+/// Downloads everything from Steam. Sends "sync-event" messages to the window while it works.
+#[tauri::command]
+async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
+    if SYNCING.swap(true, Ordering::SeqCst) {
+        return Err("Already loading.".into());
+    }
+    let result = background(move || {
+        let settings = store::load_settings()?;
+        if settings.profile.is_empty() || settings.api_key.is_empty() {
+            return Err("Finish the setup first.".into());
+        }
+        let steam = Steam::new(settings.api_key.clone())?;
+        let summary = sync::run(&steam, &settings.profile, full, &mut |event| {
+            let payload = match event {
+                SyncEvent::Status(text) => json!({ "status": text }),
+                SyncEvent::Progress { done, total } => json!({ "done": done, "total": total }),
+            };
+            let _ = app.emit("sync-event", payload);
+        })?;
+        let choices = store::load_choices()?;
+        let mut library = summary.library;
+        store::apply_choices(&mut library, &choices);
+        let mut data = dashboard::build(&library, &store::load_lengths()?, &choices, settings.weekday_max, sync::now());
+        data["syncInfo"] = json!({
+            "privateLeftOut": summary.private_left_out,
+            "failed": summary.failed,
+        });
+        Ok(data)
+    })
+    .await;
+    SYNCING.store(false, Ordering::SeqCst);
+    result
+}
+
+fn current_dashboard() -> Result<Option<Value>, String> {
+    let settings = store::load_settings()?;
+    let lengths = store::load_lengths().unwrap_or_default();
+    let choices = store::load_choices()?;
+    Ok(store::load_library()?
+        .map(|lib| dashboard::build(&lib, &lengths, &choices, settings.weekday_max, sync::now())))
+}
+
+#[tauri::command]
+async fn get_dashboard() -> Result<Option<Value>, String> {
+    background(current_dashboard).await
+}
+
+#[tauri::command]
+async fn get_game(appid: u32) -> Result<Value, String> {
+    background(move || game_json(appid)).await
+}
+
+fn game_json(appid: u32) -> Result<Value, String> {
+    let library = store::require_library()?;
+    dashboard::game_detail(&library, &store::load_lengths()?, appid).ok_or_else(|| "Game not found.".into())
+}
+
+/// Saves how many hours a game takes to 100% (0 = remove). Returns the new dashboard.
+#[tauri::command]
+async fn set_length(appid: u32, hours: f64) -> Result<Option<Value>, String> {
+    background(move || {
+        if !hours.is_finite() || !(0.0..=10_000.0).contains(&hours) {
+            return Err("Hours must be between 0 and 10000.".into());
+        }
+        let library = store::require_library()?;
+        let game = library.games.iter().find(|g| g.appid == appid).ok_or("Game not found.")?;
+        let mut lengths = store::load_lengths()?;
+        if hours == 0.0 {
+            lengths.remove(&appid);
+        } else {
+            lengths.insert(appid, LengthEntry { name: game.name.clone(), hours });
+        }
+        store::save_lengths(&lengths)?;
+        current_dashboard()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_weekday_max(hours: f64) -> Result<Option<Value>, String> {
+    background(move || {
+        if !hours.is_finite() || !(0.5..=1000.0).contains(&hours) {
+            return Err("Hours must be between 0.5 and 1000.".into());
+        }
+        let mut settings = store::load_settings()?;
+        settings.weekday_max = hours;
+        store::save_settings(&settings)?;
+        current_dashboard()
+    })
+    .await
+}
+
+/// Hides a game from all lists and counts (or shows it again). Returns the new dashboard.
+#[tauri::command]
+async fn set_hidden(appid: u32, hidden: bool) -> Result<Option<Value>, String> {
+    background(move || {
+        let mut choices = store::load_choices()?;
+        if hidden {
+            choices.hidden.insert(appid);
+        } else {
+            choices.hidden.remove(&appid);
+        }
+        store::save_choices(&choices)?;
+        current_dashboard()
+    })
+    .await
+}
+
+/// Marks an achievement as impossible to get, so it doesn't count (or counts again).
+/// Returns `{ dashboard, game }`.
+#[tauri::command]
+async fn set_impossible(appid: u32, api_name: String, impossible: bool) -> Result<Value, String> {
+    background(move || {
+        let mut choices = store::load_choices()?;
+        let set = choices.impossible.entry(appid).or_default();
+        if impossible {
+            set.insert(api_name);
+        } else {
+            set.remove(&api_name);
+        }
+        if set.is_empty() {
+            choices.impossible.remove(&appid);
+        }
+        store::save_choices(&choices)?;
+        Ok(json!({ "dashboard": current_dashboard()?, "game": game_json(appid)? }))
+    })
+    .await
+}
+
+/// Adds a goal. A "finish this game" goal for a game that already has one replaces it
+/// (keeping the old reward when the new one has none). Returns the new dashboard.
+#[tauri::command]
+async fn add_goal(goal: GoalKind) -> Result<Option<Value>, String> {
+    background(move || {
+        let mut choices = store::load_choices()?;
+        let mut kind = goal;
+        match &mut kind {
+            GoalKind::PerfectGames { count, .. } | GoalKind::Achievements { count, .. } => {
+                if !(1..=100_000).contains(count) {
+                    return Err("Pick a number between 1 and 100000.".into());
+                }
+            }
+            GoalKind::FinishGame { appid, reward } => {
+                let library = store::require_library()?;
+                let game = library.games.iter().find(|g| g.appid == *appid).ok_or("Game not found.")?;
+                if !game.has_achievements() {
+                    return Err("This game has no achievements.".into());
+                }
+                let appid = *appid;
+                if let Some(pos) = choices
+                    .goals
+                    .iter()
+                    .position(|g| matches!(g.kind, GoalKind::FinishGame { appid: a, .. } if a == appid))
+                {
+                    let old = choices.goals.remove(pos);
+                    if reward.is_none()
+                        && let GoalKind::FinishGame { reward: old_reward, .. } = old.kind
+                    {
+                        *reward = old_reward;
+                    }
+                }
+            }
+        }
+        let id = choices.goals.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        choices.goals.push(Goal { id, created: sync::now(), kind });
+        store::save_choices(&choices)?;
+        current_dashboard()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn remove_goal(id: u64) -> Result<Option<Value>, String> {
+    background(move || {
+        let mut choices = store::load_choices()?;
+        choices.goals.retain(|g| g.id != id);
+        store::save_choices(&choices)?;
+        current_dashboard()
+    })
+    .await
+}
+
+/// Suggestions for the window: leaves out games you bought since they were made.
+fn suggestions_json(data: suggest::Suggestions, library: &Library) -> Value {
+    let items: Vec<&suggest::Suggestion> =
+        data.items.iter().filter(|s| !library.games.iter().any(|g| g.appid == s.appid)).collect();
+    json!({ "created": data.created, "items": items })
+}
+
+/// The last saved suggestions (no internet), or null.
+#[tauri::command]
+async fn get_suggestions() -> Result<Option<Value>, String> {
+    background(|| {
+        let Some(library) = store::load_library()? else { return Ok(None) };
+        let data = suggest::load()?;
+        if data.owner != library.steam_id || data.items.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(suggestions_json(data, &library)))
+    })
+    .await
+}
+
+/// Looks for new games to buy. Sends "suggest-status" messages while it works.
+#[tauri::command]
+async fn find_suggestions(app: AppHandle) -> Result<Value, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let data = suggest::find(&steam, &library, &mut |text| {
+            let _ = app.emit("suggest-status", text);
+        })?;
+        Ok(suggestions_json(data, &library))
+    })
+    .await
+}
+
+fn friend_summary(f: &friends::Friend, library: &Library) -> Value {
+    let shared = library.games.iter().filter(|g| !g.hidden && g.has_achievements() && f.owns(g.appid)).count();
+    let perfect = f.progress.values().filter(|p| p.total > 0 && p.unlocked == p.total).count();
+    json!({
+        "steamId": f.steam_id,
+        "name": f.name,
+        "avatar": f.avatar,
+        "private": f.private,
+        "games": f.games.len(),
+        "shared": shared,
+        "perfectKnown": perfect,
+    })
+}
+
+fn friends_json(data: &friends::FriendsData, library: &Library) -> Value {
+    let list: Vec<Value> = data.friends.iter().map(|f| friend_summary(f, library)).collect();
+    json!({ "syncedAt": data.synced_at, "friends": list })
+}
+
+/// The last saved friends list (no internet), or null.
+#[tauri::command]
+async fn get_friends() -> Result<Option<Value>, String> {
+    background(|| {
+        let Some(library) = store::load_library()? else { return Ok(None) };
+        let data = friends::load()?;
+        if data.owner != library.steam_id || data.synced_at == 0 {
+            return Ok(None);
+        }
+        Ok(Some(friends_json(&data, &library)))
+    })
+    .await
+}
+
+/// Downloads your friends list and their games. Sends "friends-progress" messages.
+#[tauri::command]
+async fn refresh_friends(app: AppHandle) -> Result<Value, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let data = friends::refresh(&steam, &library.steam_id, &mut |done, total| {
+            let _ = app.emit("friends-progress", json!({ "done": done, "total": total }));
+        })?;
+        Ok(friends_json(&data, &library))
+    })
+    .await
+}
+
+/// Your friends who own this game, with their progress in it.
+#[tauri::command]
+async fn friends_for_game(appid: u32) -> Result<Value, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let list = friends::for_game(&steam, &library.steam_id, appid)?;
+        let rows: Vec<Value> = list
+            .iter()
+            .map(|(f, p)| {
+                json!({
+                    "steamId": f.steam_id,
+                    "name": f.name,
+                    "avatar": f.avatar,
+                    "unlocked": p.map(|p| p.unlocked),
+                    "total": p.map(|p| p.total),
+                })
+            })
+            .collect();
+        Ok(json!({ "loaded": friends::load()?.synced_at > 0, "friends": rows }))
+    })
+    .await
+}
+
+/// You vs. one friend, in every game you both own. Sends "friends-progress" messages.
+#[tauri::command]
+async fn compare_friend(app: AppHandle, steam_id: String) -> Result<Value, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let (friend, rows) = friends::compare(&steam, &library, &steam_id, &mut |done, total| {
+            let _ = app.emit("friends-progress", json!({ "done": done, "total": total }));
+        })?;
+        let rows: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "appid": r.appid,
+                    "name": r.name,
+                    "image": r.image,
+                    "mine": { "unlocked": r.mine.0, "total": r.mine.1 },
+                    "theirs": r.theirs.map(|p| json!({ "unlocked": p.unlocked, "total": p.total })),
+                })
+            })
+            .collect();
+        Ok(json!({ "friend": friend_summary(&friend, &library), "rows": rows }))
+    })
+    .await
+}
+
+/// App version and whether it starts with Windows (for the Settings window).
+#[tauri::command]
+fn get_app_info(app: AppHandle) -> Value {
+    json!({
+        "version": app.package_info().version.to_string(),
+        "autostart": app.autolaunch().is_enabled().unwrap_or(false),
+    })
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let manager = app.autolaunch();
+    let result = if enabled { manager.enable() } else { manager.disable() };
+    result.map_err(|e| format!("Could not change this setting: {e}"))?;
+    manager.is_enabled().map_err(|e| e.to_string())
+}
+
+/// Your role (creator, admin, tester or user) and the tester list.
+fn current_role() -> Result<(Role, TesterList, bool, String), String> {
+    let settings = store::load_settings()?;
+    let steam_id = match store::load_library()? {
+        Some(lib) => lib.steam_id,
+        None => settings.profile.clone(),
+    };
+    let (list, online) = release::load_testers();
+    Ok((release::role_of(&steam_id, &list), list, online, steam_id))
+}
+
+/// Only testers (and admins) get beta versions, even if the setting says beta.
+fn uses_beta() -> Result<bool, String> {
+    Ok(store::load_settings()?.wants_beta() && current_role()?.0 >= Role::Tester)
+}
+
+/// Everything the admin panel needs.
+#[tauri::command]
+async fn get_role(app: AppHandle) -> Result<Value, String> {
+    let version = app.package_info().version.to_string();
+    background(move || {
+        let (role, list, online, steam_id) = current_role()?;
+        let settings = store::load_settings()?;
+        Ok(json!({
+            "role": role,
+            "steamId": steam_id,
+            "channel": if role >= Role::Tester && settings.wants_beta() { "beta" } else { "stable" },
+            "version": version,
+            "isBeta": version.contains('-'),
+            "repoReady": release::repo_ready(),
+            "listOnline": online,
+            // Only admins see who the testers are.
+            "testers": if role >= Role::Admin { json!(list) } else { Value::Null },
+            "feedbackCount": release::load_feedback()?.len(),
+        }))
+    })
+    .await
+}
+
+/// "stable" or "beta". Only for testers and admins.
+#[tauri::command]
+async fn set_channel(channel: String) -> Result<(), String> {
+    background(move || {
+        if channel != "stable" && channel != "beta" {
+            return Err("Unknown channel.".into());
+        }
+        if channel == "beta" && current_role()?.0 < Role::Tester {
+            return Err("Only testers can use beta versions.".into());
+        }
+        let mut settings = store::load_settings()?;
+        settings.channel = if channel == "beta" { channel } else { String::new() };
+        store::save_settings(&settings)
+    })
+    .await
+}
+
+/// Finds the version to update to. `switch` = changing channel: then an older version
+/// is allowed too (going back from a beta to the normal version).
+async fn find_update(app: &AppHandle, switch: bool) -> Result<Option<Update>, String> {
+    let url = background(|| release::manifest_url(uses_beta()?)).await?;
+    let url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
+    let mut builder = app.updater_builder().endpoints(vec![url]).map_err(|e| e.to_string())?;
+    if switch {
+        builder = builder.version_comparator(|current, remote| remote.version != current);
+    }
+    builder
+        .build()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("Could not check for updates right now ({e})."))
+}
+
+/// Asks GitHub if there is another version for your channel.
+/// Returns `{ version, notes, beta }` or null.
+#[tauri::command]
+async fn check_update(app: AppHandle, switch: Option<bool>) -> Result<Option<Value>, String> {
+    let beta = background(uses_beta).await?;
+    Ok(find_update(&app, switch.unwrap_or(false))
+        .await?
+        .map(|u| json!({ "version": u.version, "notes": u.body, "beta": beta })))
+}
+
+/// Downloads and installs the version for your channel, then restarts the app.
+/// Sends "update-progress" messages (bytes downloaded, total) while downloading.
+#[tauri::command]
+async fn install_update(app: AppHandle, switch: Option<bool>) -> Result<(), String> {
+    let update = find_update(&app, switch.unwrap_or(false))
+        .await?
+        .ok_or("You already have the newest version.")?;
+    let mut downloaded = 0usize;
+    update
+        .download_and_install(
+            |chunk, total| {
+                downloaded += chunk;
+                let _ = app.emit("update-progress", json!({ "done": downloaded, "total": total }));
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("The update failed ({e}). Try again later."))?;
+    app.restart();
+}
+
+/// Saves a tester's 👍/👎 and note for one change in the changelog.
+#[tauri::command]
+async fn save_feedback(item: Feedback) -> Result<Vec<Feedback>, String> {
+    background(move || release::save_feedback(item)).await
+}
+
+#[tauri::command]
+async fn get_feedback() -> Result<Vec<Feedback>, String> {
+    background(release::load_feedback).await
+}
+
+/// Opens the folder with the app's data files (feedback.json is there) in Explorer.
+#[tauri::command]
+fn open_data_folder() -> Result<(), String> {
+    let dir = store::data_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer").arg(&dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Admin panel: finds a Steam account from a profile link, to add as a tester.
+#[tauri::command]
+async fn find_person(link: String) -> Result<Value, String> {
+    background(move || {
+        if current_role()?.0 < Role::Admin {
+            return Err("Only admins can add testers.".into());
+        }
+        let (steam, _) = steam_and_library()?;
+        let steam_id = steam.resolve_steam_id(link.trim())?;
+        let (name, avatar) = steam.player_summary(&steam_id)?;
+        Ok(json!({ "steamId": steam_id, "name": name, "avatar": avatar }))
+    })
+    .await
+}
+
+/// Admin panel: opens testers.json on GitHub to paste the new list.
+#[tauri::command]
+fn open_testers_page() -> Result<(), String> {
+    if !release::repo_ready() {
+        return Err("The app is not on GitHub yet, so the tester list can't be saved online yet.".into());
+    }
+    open_in_browser(&format!("https://github.com/{}/edit/main/testers.json", release::REPO))
+}
+
+/// Forgets the account, key, downloaded games, friends and suggestions.
+/// Game lengths and your choices (hidden games, goals) are kept.
+#[tauri::command]
+async fn sign_out() -> Result<(), String> {
+    background(|| {
+        store::delete_settings()?;
+        store::delete_library()?;
+        friends::delete()?;
+        store::remove_data("suggestions.json")
+    })
+    .await
+}
