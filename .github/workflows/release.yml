@@ -58,6 +58,10 @@ jobs:
           # A real key is 2 lines: "untrusted comment: ... secret key" + a long line (212 characters).
           $lines = @($text -split "`n" | Where-Object { $_.Trim() })
           $ok = $lines.Count -eq 2 -and $lines[0].Contains("secret key") -and $lines[1].Trim().Length -eq 212
+          if ($lines.Count -ge 1 -and $lines[0].Contains("public key")) {
+            Write-Host "::error::The secret TAURI_SIGNING_PRIVATE_KEY holds the PUBLIC key (the file completionist.key.pub). It needs the PRIVATE key: the file completionist.key (348 characters)."
+            exit 1
+          }
           if (-not $ok) {
             Write-Host "::error::The secret TAURI_SIGNING_PRIVATE_KEY is not a valid key ($($k.Length) characters). Paste the whole contents of completionist.key again (one long line), nothing else."
             exit 1
