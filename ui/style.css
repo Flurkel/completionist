@@ -210,9 +210,9 @@ input[type="range"], input[type="checkbox"], input[type="color"] {
   padding: 10px 24px; background: var(--topbar-bg); backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
-.tabs { display: flex; gap: 4px; margin-left: 18px; }
+.tabs { display: flex; gap: 4px; margin-left: 18px; flex: 0 0.01 auto; min-width: 0; /* only shrinks (and scrolls) when nothing else can */ overflow-x: auto; scrollbar-width: none; }
 .tabs button {
-  background: none; border: none; padding: 7px 14px; border-radius: var(--radius-sm); color: var(--muted); font-weight: 600;
+  white-space: nowrap; background: none; border: none; padding: 7px 14px; border-radius: var(--radius-sm); color: var(--muted); font-weight: 600;
 }
 .tabs button:hover { color: var(--text); background: var(--panel); }
 .tabs button.active { color: var(--text); background: var(--panel2); }

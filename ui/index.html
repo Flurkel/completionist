@@ -92,6 +92,11 @@
       <button data-tab="friends">Friends</button>
       <button data-tab="discover">Discover</button>
     </nav>
+    <form class="player-search" id="playerSearchForm" autocomplete="off">
+      <span data-icon="search"></span>
+      <input type="search" id="playerSearch" placeholder="Find a Steam profile" spellcheck="false"
+        title="Paste a Steam profile link, a custom profile name or a SteamID, then press Enter">
+    </form>
     <div class="spacer"></div>
     <button class="btn small update-pill" id="updatePill" hidden></button>
     <span class="sync-info muted small" id="syncInfo"></span>
@@ -102,6 +107,7 @@
       <span id="persona"></span>
       <span class="caret">▾</span>
       <div class="menu" id="profileMenu">
+        <button id="btnMyProfile"><span data-icon="user"></span> Profile</button>
         <button id="btnAdmin" hidden><span data-icon="shield"></span> Admin panel</button>
         <button id="btnWhatsNew">What's new</button>
         <button id="btnSettingsMenu">Settings</button>
@@ -213,8 +219,8 @@
     <!-- FRIENDS -->
     <section id="tab-friends" class="tab hidden">
       <div class="panel intro" id="friendsIntro">
-        <h2>Play together with your friends</h2>
-        <p class="muted">Pick some friends and see which multiplayer games you all have, and which cheap ones to buy so everyone can join. You can also compare achievements. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
+        <h2>Your Steam friends</h2>
+        <p class="muted">See who is online, open your friends' profiles with their games and completionist stats, find games to play together, and compare achievements. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
         <div class="row">
           <button class="btn primary" id="btnLoadFriends">Load my friends</button>
           <button class="btn" id="btnPrivacy">Open my Steam privacy settings</button>
@@ -222,14 +228,23 @@
         <p class="muted small" id="friendsStatus"></p>
       </div>
       <div id="friendsMain" hidden>
-        <div class="tools">
+        <div class="tools friends-tools">
+          <input type="search" id="friendSearch" placeholder="Search friends" autocomplete="off" spellcheck="false">
+          <select id="friendSort" title="Order">
+            <option value="status">Online first</option>
+            <option value="name">Name (A to Z)</option>
+            <option value="recent">Played most lately</option>
+            <option value="hours">Most hours</option>
+            <option value="games">Most games</option>
+          </select>
           <span class="muted small" id="friendsInfo"></span>
           <span class="spacer"></span>
           <button class="btn small" id="btnReloadFriends">↻ Reload friends</button>
+          <button class="btn small primary" id="btnTogether"></button>
         </div>
-        <div class="together">
+        <div class="friend-grid" id="friendGrid"></div>
+        <div class="together" id="togetherBox" hidden>
           <aside class="panel friend-pick">
-            <input type="search" id="friendSearch" placeholder="Search friends" autocomplete="off" spellcheck="false">
             <div class="pick-info">
               <span class="muted small" id="pickInfo"></span>
               <button class="link small" id="pickClear" hidden>Clear</button>
@@ -239,8 +254,8 @@
           <div class="together-main">
             <div class="panel intro" id="togetherIntro">
               <h3>Who do you want to play with?</h3>
-              <p class="muted">Pick one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
-              <p class="muted small">Want to compare achievements with a friend? Click the trophy button next to their name.</p>
+              <p class="muted">Tick the box next to one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
+              <p class="muted small">Click a friend's name to open their profile.</p>
             </div>
             <div id="togetherView" hidden>
               <div class="together-head">
@@ -260,7 +275,7 @@
       </div>
       <div id="compareView" hidden>
         <div class="tools">
-          <button class="btn small" id="btnCompareBack">← Back to play together</button>
+          <button class="btn small" id="btnCompareBack">← Back</button>
           <span class="muted small" id="compareStatus"></span>
         </div>
         <div class="compare-head" id="compareHead"></div>
@@ -274,6 +289,18 @@
         </div>
         <div class="panel flush" id="compareList"></div>
       </div>
+    </section>
+
+    <!-- PROFILE (any Steam player; not a tab button: opened from friends, the search box or the menu) -->
+    <section id="tab-profile" class="tab hidden">
+      <div class="tools">
+        <button class="btn small" id="profileBack">← Back</button>
+        <span class="muted small" id="profileStatus"></span>
+        <span class="spacer"></span>
+        <button class="btn small" id="profileReload" title="Load the newest data from Steam">↻ Reload</button>
+      </div>
+      <div class="load-bar" id="profileBar" hidden><div></div></div>
+      <div id="profileBody"></div>
     </section>
 
     <!-- DISCOVER -->
@@ -420,6 +447,7 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
+<div id="hoverCard" class="hover-card" hidden></div>
 
 <script src="app.js"></script>
 <script src="changelog.js"></script>

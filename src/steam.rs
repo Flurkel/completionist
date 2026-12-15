@@ -28,6 +28,20 @@ pub struct OwnedGame {
     /// Steam only sends this when it is true. Games without it have no achievements.
     #[serde(default)]
     pub has_community_visible_stats: bool,
+    /// Minutes played in the last two weeks.
+    #[serde(default)]
+    pub playtime_2weeks: u64,
+    /// File name of the game's small icon (see `game_icon_url`).
+    #[serde(default)]
+    pub img_icon_url: String,
+}
+
+/// The small (32 px) icon of a game, from the hash GetOwnedGames gives.
+pub fn game_icon_url(appid: u32, hash: &str) -> String {
+    if hash.is_empty() {
+        return String::new();
+    }
+    format!("https://media.steampowered.com/steamcommunity/public/images/apps/{appid}/{hash}.jpg")
 }
 
 #[derive(Deserialize, Debug)]
@@ -190,6 +204,20 @@ impl Steam {
             .next()
             .ok_or_else(|| "Steam could not find this Steam account.".to_string())?;
         Ok((player.personaname, player.avatarfull))
+    }
+
+    /// The Steam level of an account (None when Steam doesn't say: private profile).
+    pub fn steam_level(&self, steam_id: &str) -> Result<Option<u32>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            player_level: Option<u32>,
+        }
+        let resp: Resp = self.get_json("/IPlayerService/GetSteamLevel/v1/", &[("steamid", steam_id)], "Steam level")?;
+        Ok(resp.response.player_level)
     }
 
     /// Names and avatars of many accounts (100 per request).
@@ -465,6 +493,20 @@ pub struct Player {
     /// Two-letter country code, only when the profile shows it.
     #[serde(default)]
     pub loccountrycode: Option<String>,
+    /// 0 = offline, 1 = online, 2 = busy, 3 = away, 4 = snooze, 5/6 = looking to trade/play.
+    #[serde(default)]
+    pub personastate: u32,
+    /// The game they are playing right now (only for public profiles).
+    #[serde(default)]
+    pub gameextrainfo: Option<String>,
+    /// Unix seconds when they were last online.
+    #[serde(default)]
+    pub lastlogoff: Option<u64>,
+    /// Unix seconds when the account was made (only for public profiles).
+    #[serde(default)]
+    pub timecreated: Option<u64>,
+    #[serde(default)]
+    pub profileurl: String,
 }
 
 #[derive(Deserialize, Debug, Clone)]

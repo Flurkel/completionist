@@ -86,6 +86,9 @@ enum Command {
         #[arg(long)]
         first: Option<usize>,
     },
+    /// Load someone's profile (link, name or SteamID) and print it as JSON (for testing)
+    #[command(hide = true)]
+    ProfileJson { who: String },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -166,6 +169,18 @@ fn run(command: Command) -> Result<(), String> {
             }
             let found = steam_tracker::together::find(&steam, &library, &friends, &with, &mut |text| eprintln!("{text}"))?;
             println!("{}", serde_json::to_string(&found).map_err(|e| e.to_string())?);
+        }
+        Command::ProfileJson { who } => {
+            use steam_tracker::profile;
+            let (key, _) = read_settings()?;
+            let steam = steam::Steam::new(key)?;
+            let library = store::require_library()?;
+            let id = steam.resolve_steam_id(&who)?;
+            let p = profile::load(&steam, &library, &id, &mut |done, total| eprint!("\r{done}/{total}  "))?;
+            eprintln!();
+            let mut v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
+            v["stats"] = serde_json::to_value(profile::stats(&p)).map_err(|e| e.to_string())?;
+            println!("{v}");
         }
     }
     Ok(())

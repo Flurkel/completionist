@@ -6,6 +6,7 @@ pub mod history;
 pub mod suggest;
 pub mod openid;
 pub mod pool;
+pub mod profile;
 pub mod release;
 pub mod stats;
 pub mod steam;

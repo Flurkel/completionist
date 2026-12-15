@@ -11,7 +11,7 @@ use steam_tracker::steam::Steam;
 use steam_tracker::release::{self, Feedback, Role, TesterList};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
 use steam_tracker::sync::{self, SyncEvent};
-use steam_tracker::{dashboard, friends, openid, suggest, together};
+use steam_tracker::{dashboard, friends, openid, profile, suggest, together};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -71,6 +71,10 @@ fn main() {
             friends_for_game,
             compare_friend,
             play_together,
+            friends_status,
+            get_profile,
+            load_profile,
+            find_profile,
             get_app_info,
             set_autostart,
             check_update,
@@ -466,8 +470,9 @@ async fn find_suggestions(app: AppHandle) -> Result<Value, String> {
     .await
 }
 
-fn friend_summary(f: &friends::Friend, library: &Library) -> Value {
+fn friend_summary(f: &friends::Friend, library: &Library, stats: Option<&profile::ProfileStats>) -> Value {
     let shared = library.games.iter().filter(|g| !g.hidden && g.has_achievements() && f.owns(g.appid)).count();
+    let both = library.games.iter().filter(|g| f.owns(g.appid)).count();
     let perfect = f.progress.values().filter(|p| p.total > 0 && p.unlocked == p.total).count();
     json!({
         "steamId": f.steam_id,
@@ -475,14 +480,86 @@ fn friend_summary(f: &friends::Friend, library: &Library) -> Value {
         "avatar": f.avatar,
         "private": f.private,
         "games": f.games.len(),
+        "minutes": f.games.iter().map(|(_, m)| m).sum::<u64>(),
+        "recentMinutes": f.recent_minutes,
         "shared": shared,
+        "bothOwn": both,
         "perfectKnown": perfect,
+        "state": f.state,
+        "playing": f.playing,
+        "lastOnline": f.last_online,
+        "top": f.top.iter().map(|t| json!({ "appid": t.appid, "name": t.name, "minutes": t.minutes })).collect::<Vec<_>>(),
+        // Completionist stats, when their profile was opened before.
+        "stats": stats,
     })
 }
 
 fn friends_json(data: &friends::FriendsData, library: &Library) -> Value {
-    let list: Vec<Value> = data.friends.iter().map(|f| friend_summary(f, library)).collect();
-    json!({ "syncedAt": data.synced_at, "friends": list })
+    let stats = profile::cached_stats();
+    let list: Vec<Value> = data.friends.iter().map(|f| friend_summary(f, library, stats.get(&f.steam_id))).collect();
+    json!({ "syncedAt": data.synced_at, "statusAt": data.status_at, "friends": list })
+}
+
+/// Only the online status of your friends (quick). Returns the same as get_friends.
+#[tauri::command]
+async fn friends_status() -> Result<Option<Value>, String> {
+    background(|| {
+        let (steam, library) = steam_and_library()?;
+        let data = friends::update_status(&steam, &library.steam_id)?;
+        if data.owner != library.steam_id || data.synced_at == 0 {
+            return Ok(None);
+        }
+        Ok(Some(friends_json(&data, &library)))
+    })
+    .await
+}
+
+fn profile_json(p: &profile::Profile) -> Value {
+    let mut v = serde_json::to_value(p).unwrap_or(Value::Null);
+    v["stats"] = json!(profile::stats(p));
+    v
+}
+
+/// A player's profile as saved before (no internet), or null. Your own: from your library.
+#[tauri::command]
+async fn get_profile(steam_id: String) -> Result<Option<Value>, String> {
+    background(move || {
+        let Some(library) = store::load_library()? else { return Ok(None) };
+        if steam_id == library.steam_id {
+            return Ok(Some(profile_json(&profile::mine(&library))));
+        }
+        Ok(profile::cached(&steam_id).map(|p| profile_json(&p)))
+    })
+    .await
+}
+
+/// Loads a player's profile from Steam. Sends "profile-progress" messages
+/// ({ steamId, done, total }) while their achievements load.
+#[tauri::command]
+async fn load_profile(app: AppHandle, steam_id: String) -> Result<Value, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let id = steam_id.clone();
+        let p = profile::load(&steam, &library, &steam_id, &mut |done, total| {
+            let _ = app.emit("profile-progress", json!({ "steamId": id, "done": done, "total": total }));
+        })?;
+        Ok(profile_json(&p))
+    })
+    .await
+}
+
+/// Finds a Steam account from a profile link, custom name or SteamID64.
+#[tauri::command]
+async fn find_profile(text: String) -> Result<String, String> {
+    background(move || {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("Type a Steam profile link, a custom profile name or a SteamID.".into());
+        }
+        let (steam, _) = steam_and_library()?;
+        steam.resolve_steam_id(text).map_err(|_| format!("Steam could not find a profile called “{text}”."))
+    })
+    .await
 }
 
 /// The last saved friends list (no internet), or null.
@@ -555,7 +632,7 @@ async fn compare_friend(app: AppHandle, steam_id: String) -> Result<Value, Strin
                 })
             })
             .collect();
-        Ok(json!({ "friend": friend_summary(&friend, &library), "rows": rows }))
+        Ok(json!({ "friend": friend_summary(&friend, &library, None), "rows": rows }))
     })
     .await
 }
@@ -741,7 +818,7 @@ fn open_testers_page() -> Result<(), String> {
     open_in_browser(&format!("https://github.com/{}/edit/main/testers.json", release::REPO))
 }
 
-/// Forgets the account, key, downloaded games, friends and suggestions.
+/// Forgets the account, key, downloaded games, friends, profiles and suggestions.
 /// Game lengths and your choices (hidden games, goals) are kept.
 #[tauri::command]
 async fn sign_out() -> Result<(), String> {
@@ -749,6 +826,7 @@ async fn sign_out() -> Result<(), String> {
         store::delete_settings()?;
         store::delete_library()?;
         friends::delete()?;
+        profile::delete_all()?;
         store::remove_data("suggestions.json")
     })
     .await

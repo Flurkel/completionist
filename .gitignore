@@ -13,6 +13,7 @@
 /data/friends.json
 /data/suggestions.json
 /data/store_cache.json
+/data/profiles.json
 /data/*.tmp
 
 # Secret: the key that signs app updates. It lives in %USERPROFILE%\.tauri, never here.

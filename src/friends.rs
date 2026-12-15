@@ -16,6 +16,9 @@ pub struct FriendsData {
     /// Whose friends these are (sign in as someone else → start over).
     pub owner: String,
     pub synced_at: u64,
+    /// When the online status was last updated.
+    #[serde(default)]
+    pub status_at: u64,
     pub friends: Vec<Friend>,
 }
 
@@ -31,6 +34,28 @@ pub struct Friend {
     /// Their achievements per game, as far as we loaded them.
     #[serde(default)]
     pub progress: BTreeMap<u32, FriendProgress>,
+    /// Online status (see `steam::Player::personastate`), as of `status_at`.
+    #[serde(default)]
+    pub state: u32,
+    /// The game they were playing ("" = none).
+    #[serde(default)]
+    pub playing: String,
+    /// Unix seconds when they were last online (0 = unknown).
+    #[serde(default)]
+    pub last_online: u64,
+    /// Minutes played in the last two weeks.
+    #[serde(default)]
+    pub recent_minutes: u64,
+    /// Their most played games.
+    #[serde(default)]
+    pub top: Vec<TopGame>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TopGame {
+    pub appid: u32,
+    pub name: String,
+    pub minutes: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -78,13 +103,26 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
         |i, owned| {
             let p = &players[i];
             let progress = old.remove(&p.steamid).map(|f| f.progress).unwrap_or_default();
+            let private = owned.is_err();
+            let mut owned = owned.unwrap_or_default();
+            owned.sort_by_key(|g| std::cmp::Reverse(g.playtime_forever));
             friends[i] = Some(Friend {
                 steam_id: p.steamid.clone(),
                 name: p.personaname.clone(),
                 avatar: p.avatarfull.clone(),
-                private: owned.is_err(),
-                games: owned.unwrap_or_default().into_iter().map(|g| (g.appid, g.playtime_forever)).collect(),
+                private,
+                recent_minutes: owned.iter().map(|g| g.playtime_2weeks).sum(),
+                top: owned
+                    .iter()
+                    .filter(|g| g.playtime_forever > 0)
+                    .take(5)
+                    .map(|g| TopGame { appid: g.appid, name: g.name.clone(), minutes: g.playtime_forever })
+                    .collect(),
+                games: owned.into_iter().map(|g| (g.appid, g.playtime_forever)).collect(),
                 progress,
+                state: p.personastate,
+                playing: p.gameextrainfo.clone().unwrap_or_default(),
+                last_online: p.lastlogoff.unwrap_or(0),
             });
             done += 1;
             on_progress(done, total);
@@ -93,7 +131,29 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
     );
     let mut friends: Vec<Friend> = friends.into_iter().flatten().collect();
     friends.sort_by_key(|f| (f.private, f.name.to_lowercase()));
-    let data = FriendsData { owner: my_id.to_string(), synced_at: now(), friends };
+    let t = now();
+    let data = FriendsData { owner: my_id.to_string(), synced_at: t, status_at: t, friends };
+    save(&data)?;
+    Ok(data)
+}
+
+/// Only the online status, names and avatars (1 request per 100 friends): quick.
+pub fn update_status(steam: &Steam, my_id: &str) -> Result<FriendsData, String> {
+    let mut data = load()?;
+    if data.owner != my_id || data.friends.is_empty() {
+        return Ok(data);
+    }
+    let ids: Vec<String> = data.friends.iter().map(|f| f.steam_id.clone()).collect();
+    for p in steam.player_summaries(&ids)? {
+        if let Some(f) = data.friends.iter_mut().find(|f| f.steam_id == p.steamid) {
+            f.name = p.personaname;
+            f.avatar = p.avatarfull;
+            f.state = p.personastate;
+            f.playing = p.gameextrainfo.unwrap_or_default();
+            f.last_online = p.lastlogoff.unwrap_or(f.last_online);
+        }
+    }
+    data.status_at = now();
     save(&data)?;
     Ok(data)
 }

@@ -9,6 +9,7 @@ const $ = id => document.getElementById(id);
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue; // null / undefined: leave it out
     if (k === "style") e.style.cssText = v;
     else if (k === "onclick") e.addEventListener("click", v);
     else if (k in e) e[k] = v;
@@ -36,6 +37,8 @@ const ICONS = {
   minus: ["M5 12h14"],
   warning: ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z", "M12 9v4", "M12 17h.01"],
   download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"],
+  user: ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"],
+  users: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
   shield: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z", "m9 12 2 2 4-4"],
 };
 /** An icon as an <svg> element, sized like the text around it. */
@@ -841,8 +844,9 @@ $("dlgClose").onclick = () => $("gameDialog").close();
 window.closeOnBackdropClick($("gameDialog")); // from settings.js
 
 // ---------- Friends ----------
-let friendsData = null;   // { syncedAt, friends: [...] } or null when never loaded
+let friendsData = null;   // { syncedAt, statusAt, friends: [...] } or null when never loaded
 let friendsBusy = false;
+let togetherOn = false;   // "Play together" mode: tick friends, see games to play together
 
 listen("friends-progress", ({ payload }) => {
   const { done, total } = payload;
@@ -851,6 +855,17 @@ listen("friends-progress", ({ payload }) => {
   else $("friendsStatus").textContent = $("friendsInfo").textContent = text;
 });
 
+const hoursText = m => !m ? "0 h" : m < 60 ? "< 1 h" : `${num(Math.round(m / 60))} h`;
+
+/** "Playing Terraria", "Online", "Last online 3 days ago". */
+function statusText(p) {
+  if (p.playing) return `Playing ${p.playing}`;
+  const names = { 1: "Online", 2: "Busy", 3: "Away", 4: "Snooze", 5: "Online", 6: "Online" };
+  if (names[p.state]) return names[p.state];
+  return p.lastOnline ? `Last online ${ago(p.lastOnline)}` : "Offline";
+}
+const statusClass = p => p.playing ? "in-game" : p.state > 0 ? "online" : "offline";
+
 function renderFriends() {
   const has = !!friendsData;
   $("friendsIntro").hidden = has;
@@ -858,15 +873,146 @@ function renderFriends() {
   if (!has) return;
   const list = friendsData.friends;
   const open = list.filter(f => !f.private).length;
-  $("friendsInfo").textContent = `${list.length} friends · ${open} with public game details · updated ${ago(friendsData.syncedAt)}`;
+  const online = list.filter(f => f.playing || f.state > 0).length;
+  $("friendsInfo").textContent = `${list.length} friends · ${online} online · ${open} with public game details`;
   // Forget picked friends who are gone or private now.
   const ok = new Set(list.filter(f => !f.private).map(f => f.steamId));
   picked = picked.filter(id => ok.has(id));
-  renderPickList();
-  renderTogether();
+  $("btnTogether").replaceChildren(...(togetherOn ? ["Done"] : [uiIcon("users"), " Play together"]));
+  $("btnTogether").title = togetherOn ? "Back to all your friends" : "Tick friends and find games to play together";
+  $("friendGrid").hidden = togetherOn;
+  $("togetherBox").hidden = !togetherOn;
+  if (togetherOn) {
+    renderPickList();
+    renderTogether();
+  } else {
+    renderFriendGrid();
+  }
 }
 
-// ---------- Play together (Friends tab) ----------
+/** Your friends after the search box and the sort choice. */
+function shownFriends() {
+  const q = $("friendSearch").value.trim().toLowerCase();
+  const list = friendsData.friends.filter(f => !q || f.name.toLowerCase().includes(q));
+  const rank = f => f.playing ? 0 : f.state > 0 ? 1 : 2;
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  const sorts = {
+    status: (a, b) => rank(a) - rank(b) || (b.lastOnline || 0) - (a.lastOnline || 0) || byName(a, b),
+    name: byName,
+    recent: (a, b) => (b.recentMinutes || 0) - (a.recentMinutes || 0) || byName(a, b),
+    hours: (a, b) => (b.minutes || 0) - (a.minutes || 0) || byName(a, b),
+    games: (a, b) => b.games - a.games || byName(a, b),
+  };
+  return list.sort(sorts[$("friendSort").value] || byName);
+}
+
+function noFriendsText() {
+  const q = $("friendSearch").value.trim();
+  return friendsData.friends.length ? `No friend called “${q}”.` : "Steam says you have no friends on your list (or it is private).";
+}
+
+function renderFriendGrid() {
+  const list = shownFriends();
+  $("friendGrid").replaceChildren(...(list.length ? list.map(friendCard)
+    : [el("div", { className: "empty", textContent: noFriendsText() })]));
+}
+
+function avatarWithDot(p, extra = "") {
+  return el("div", { className: `avatar ${statusClass(p)} ${extra}`.trim() },
+    el("img", { src: p.avatar || "logo.png", alt: "" }), el("span", { className: "dot" }));
+}
+
+function friendCard(f) {
+  return el("div", {
+    className: "friend-card" + (f.private ? " private" : ""), tabIndex: 0, "data-friend": f.steamId,
+    onclick: () => openProfile(f.steamId),
+    onkeydown: e => { if (e.key === "Enter") openProfile(f.steamId); },
+  },
+    avatarWithDot(f),
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: f.name }),
+      el("div", { className: "status " + statusClass(f), textContent: statusText(f) }),
+      el("div", { className: "meta", textContent: f.private ? "Game details are private" : `${num(f.games)} games · ${hoursText(f.minutes)}` })));
+}
+
+$("friendSearch").addEventListener("input", () => friendsData && (togetherOn ? renderPickList() : renderFriendGrid()));
+$("friendSearch").addEventListener("keydown", e => {
+  // Enter: open the first friend that matches (in Play together: tick them).
+  if (e.key !== "Enter") return;
+  if (togetherOn) $("friendList").querySelector(".pick:not(.private):not(.on) .check")?.click();
+  else $("friendGrid").querySelector(".friend-card")?.click();
+});
+$("friendSort").onchange = () => friendsData && (togetherOn ? renderPickList() : renderFriendGrid());
+$("btnTogether").onclick = () => { togetherOn = !togetherOn; renderFriends(); window.scrollTo(0, 0); };
+
+/** Online status changes all the time: ask Steam again when the Friends tab opens (quick). */
+let statusBusy = false;
+async function refreshFriendStatus() {
+  if (!friendsData || statusBusy || Date.now() / 1000 - (friendsData.statusAt || 0) < 120) return;
+  statusBusy = true;
+  try {
+    const d = await invoke("friends_status");
+    if (d) { friendsData = d; renderFriends(); }
+  } catch { } finally { statusBusy = false; }
+}
+document.querySelector('.tabs [data-tab="friends"]').addEventListener("click", refreshFriendStatus);
+
+// ---------- Hover card (info about a friend when the mouse rests on them) ----------
+let hoverTimer = null, hoverFor = null;
+document.addEventListener("mouseover", e => {
+  const t = e.target.closest ? e.target.closest("[data-friend]") : null;
+  if (t === hoverFor) return;
+  hideHover();
+  if (!t) return;
+  hoverFor = t;
+  hoverTimer = setTimeout(() => showHover(t), 450);
+});
+document.addEventListener("scroll", () => hideHover(), true);
+document.addEventListener("mousedown", () => hideHover());
+function hideHover() {
+  clearTimeout(hoverTimer);
+  hoverFor = null;
+  $("hoverCard").hidden = true;
+}
+
+function showHover(t) {
+  const f = friendById(t.dataset.friend);
+  if (!f || !t.isConnected) return;
+  const fact = (big, label) => el("div", { className: "fact" }, el("b", { textContent: big }), el("span", { textContent: label }));
+  const s = f.stats;
+  const box = $("hoverCard");
+  box.replaceChildren(...[
+    el("div", { className: "hc-head" },
+      avatarWithDot(f),
+      el("div", {},
+        el("div", { className: "name", textContent: f.name }),
+        el("div", { className: "status " + statusClass(f), textContent: statusText(f) }))),
+    f.private ? el("p", { className: "muted small", textContent: "Their game details are private, so their games can't be shown." })
+      : el("div", { className: "hc-facts" },
+        fact(num(f.games), "games"), fact(hoursText(f.minutes), "played"),
+        fact(hoursText(f.recentMinutes), "last 2 weeks"), fact(num(f.bothOwn), "you both own")),
+    s ? el("div", { className: "hc-facts" },
+      fact(num(s.achievements), "achievements"), fact(num(s.perfect), "games at 100%"), fact(pct(s.avgCompletion), "avg. completion"))
+      : f.private ? null : el("p", { className: "muted small", textContent: "Open their profile to see their achievements." }),
+    f.top?.length ? el("div", { className: "hc-top" },
+      el("div", { className: "muted small", textContent: "Most played" }),
+      ...f.top.slice(0, 3).map(g => el("div", { className: "hc-game" },
+        el("span", { textContent: g.name }), el("span", { className: "muted", textContent: hoursText(g.minutes) })))) : null,
+    el("div", { className: "muted small hc-hint", textContent: "Click to open the profile" }),
+  ].filter(Boolean));
+  box.hidden = false;
+  // Next to the friend: on the right if it fits, else on the left; inside the window.
+  const r = t.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, gap = 10;
+  let left = r.right + gap;
+  if (left + w > innerWidth - 8) left = r.left - w - gap;
+  if (left < 8) left = Math.min(innerWidth - w - 8, Math.max(8, r.left));
+  let top = Math.min(r.top, innerHeight - h - 8);
+  if (left === Math.max(8, r.left) && r.bottom + h + gap < innerHeight) top = r.bottom + gap; // below
+  box.style.left = `${left}px`;
+  box.style.top = `${Math.max(8, top)}px`;
+}
+
+// ---------- Play together (Friends tab → "Play together") ----------
 const PICK_KEY = "completionist.together";
 let picked = [];          // SteamIDs of the friends in your group
 try { picked = JSON.parse(localStorage.getItem(PICK_KEY)) || []; } catch { picked = []; }
@@ -881,37 +1027,32 @@ const personName = id => id === D.steamId ? "You" : friendById(id)?.name || "?";
 const personAvatar = id => (id === D.steamId ? D.avatar : friendById(id)?.avatar) || "logo.png";
 
 function renderPickList() {
-  const list = friendsData.friends;
-  const q = $("friendSearch").value.trim().toLowerCase();
-  const shown = q ? list.filter(f => f.name.toLowerCase().includes(q)) : list;
+  const list = shownFriends();
   $("pickInfo").textContent = picked.length
     ? `${picked.length} friend${picked.length === 1 ? "" : "s"} picked`
-    : "Click friends to play with";
+    : "Tick the friends to play with";
   $("pickClear").hidden = !picked.length;
-  $("friendList").replaceChildren(...(shown.length ? shown.map(pickRow)
-    : [el("div", { className: "muted small pick-empty", textContent: list.length ? `No friend called “${$("friendSearch").value.trim()}”.` : "Steam says you have no friends on your list (or it is private)." })]));
+  $("friendList").replaceChildren(...(list.length ? list.map(pickRow)
+    : [el("div", { className: "muted small pick-empty", textContent: noFriendsText() })]));
 }
 
+/** A friend in the Play together list: the box picks them, the rest opens their profile. */
 function pickRow(f) {
   const on = picked.includes(f.steamId);
-  const row = el("div", {
-    className: "pick" + (on ? " on" : "") + (f.private ? " private" : ""),
-    title: f.private ? `${f.name}'s game details are private, so we can't see their games.` : on ? "Click to remove from the group" : "Click to add to the group",
-    onclick: () => { if (!f.private) togglePick(f.steamId); },
+  return el("div", {
+    className: "pick" + (on ? " on" : "") + (f.private ? " private" : ""), "data-friend": f.steamId,
+    onclick: () => openProfile(f.steamId),
   },
-    el("span", { className: "check", textContent: on ? "✓" : "" }),
-    el("img", { src: f.avatar || "logo.png", alt: "" }),
+    el("button", {
+      className: "check", type: "button", textContent: on ? "✓" : "", disabled: f.private,
+      title: f.private ? `${f.name}'s game details are private, so we can't see their games.` : on ? "Remove from the group" : "Add to the group",
+      "aria-label": `${on ? "Remove" : "Add"} ${f.name}`,
+      onclick: e => { e.stopPropagation(); if (!f.private) togglePick(f.steamId); },
+    }),
+    avatarWithDot(f),
     el("div", { className: "info" },
       el("div", { className: "name", textContent: f.name }),
-      el("div", { className: "meta", textContent: f.private ? "Game details are private" : `${num(f.games)} games` })));
-  if (!f.private && f.shared > 0) {
-    row.append(el("button", { className: "icon-btn", title: "Compare achievements", "aria-label": `Compare achievements with ${f.name}`,
-      onclick: e => { e.stopPropagation(); compareFriend(f); } }, uiIcon("trophy")));
-  } else if (f.private) {
-    row.append(el("button", { className: "link small", textContent: "Profile",
-      onclick: e => { e.stopPropagation(); call("open_profile", { steamId: f.steamId }).catch(() => { }); } }));
-  }
-  return row;
+      el("div", { className: "meta", textContent: f.private ? "Game details are private" : statusText(f) })));
 }
 
 function togglePick(id) {
@@ -922,13 +1063,6 @@ function togglePick(id) {
   renderTogether();
 }
 
-$("friendSearch").addEventListener("input", () => friendsData && renderPickList());
-$("friendSearch").addEventListener("keydown", e => {
-  // Enter adds the first friend that matches the search.
-  if (e.key !== "Enter") return;
-  const first = $("friendList").querySelector(".pick:not(.private):not(.on)");
-  if (first) first.click();
-});
 $("pickClear").onclick = () => { picked = []; try { localStorage.setItem(PICK_KEY, "[]"); } catch { } renderPickList(); renderTogether(); };
 $("togetherMode").onchange = () => { showAll.everyone = showAll.buy = false; renderTogetherLists(); };
 
@@ -950,7 +1084,7 @@ function renderTogether() {
 }
 
 function personChip(id, removable) {
-  return el("span", { className: "person", title: personName(id) },
+  return el("span", { className: "person", "data-friend": id === D.steamId ? null : id },
     el("img", { src: personAvatar(id), alt: "" }),
     el("span", { textContent: personName(id) }),
     removable ? el("button", { className: "x", title: "Remove from the group", "aria-label": `Remove ${personName(id)}`, textContent: "✕",
@@ -1007,9 +1141,9 @@ function togetherCard(g, isBuy) {
     return m === 0 ? "never played" : m < 60 ? "< 1 h" : `${num(Math.round(m / 60))} h`;
   };
   const people = el("div", { className: "tg-people" },
-    ...g.owners.map(id => el("span", { className: "tg-who", title: `${personName(id)}: ${hours(id)}` },
+    ...g.owners.map(id => el("span", { className: "tg-who", title: `${personName(id)}: ${hours(id)}`, "data-friend": id === D.steamId ? null : id },
       el("img", { src: personAvatar(id), alt: "" }), el("small", { textContent: hours(id).replace("never played", "0 h") }))),
-    ...g.missing.map(id => el("span", { className: "tg-who missing", title: `${personName(id)} doesn't have it` },
+    ...g.missing.map(id => el("span", { className: "tg-who missing", title: `${personName(id)} doesn't have it`, "data-friend": id === D.steamId ? null : id },
       el("img", { src: personAvatar(id), alt: "" }), el("small", { textContent: "needs it" }))));
   const remote = g.modes.labels.includes("Remote Play Together");
   let note = null;
@@ -1124,8 +1258,224 @@ function renderCompare() {
 $("btnLoadFriends").onclick = loadFriends;
 $("btnReloadFriends").onclick = loadFriends;
 $("btnPrivacy").onclick = () => call("open_privacy_page").catch(() => { });
-$("btnCompareBack").onclick = () => { if (friendsBusy) return; $("compareView").hidden = true; renderFriends(); };
+$("btnCompareBack").onclick = () => {
+  if (friendsBusy) return;
+  $("compareView").hidden = true;
+  renderFriends();
+  const back = compareFromProfile;
+  compareFromProfile = null;
+  if (back) openProfile(back);
+};
 $("compareSort").onchange = () => compareData && renderCompare();
+
+// ---------- Profile page (any Steam player: a friend, someone you searched, or you) ----------
+let profileId = null;        // whose profile is open
+let profileData = null;      // from get_profile / load_profile (null while unknown)
+let profileFrom = "overview"; // the tab "Back" goes to
+const profileView = { sort: "hours", filter: "all", q: "", all: false };
+
+const currentTab = () => document.querySelector(".tabs button.active")?.dataset.tab;
+const goTab = name => document.querySelector(`.tabs [data-tab="${name}"]`)?.click();
+
+async function openProfile(id) {
+  hideHover();
+  if ($("gameDialog").open) $("gameDialog").close();
+  $("profileBtn").classList.remove("open");
+  const from = currentTab();
+  if (from) profileFrom = from;
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.remove("active"));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-profile"));
+  window.scrollTo(0, 0);
+  if (profileId === id && profileData) { renderProfile(); return; }
+  profileId = id;
+  profileData = null;
+  Object.assign(profileView, { sort: "hours", filter: "all", q: "", all: false });
+  $("profileStatus").textContent = "";
+  renderProfile();
+  // Show the saved profile right away, then ask Steam for the newest data.
+  try {
+    const saved = await invoke("get_profile", { steamId: id });
+    if (profileId === id && saved) { profileData = saved; renderProfile(); }
+  } catch { }
+  if (profileId === id) loadProfile(id);
+}
+
+async function loadProfile(id) {
+  $("profileReload").disabled = true;
+  $("profileStatus").textContent = profileData ? "Checking for new games and achievements…" : "Loading the profile…";
+  try {
+    const p = await invoke("load_profile", { steamId: id });
+    if (profileId !== id) return;
+    profileData = p;
+    $("profileStatus").textContent = `Updated ${ago(Date.now() / 1000)}`;
+    // The friends list shows these stats too (hover card).
+    const f = friendById(id);
+    if (f && !p.private) f.stats = p.stats;
+    renderProfile();
+  } catch (e) {
+    if (profileId === id) $("profileStatus").textContent = String(e);
+  } finally {
+    if (profileId === id) { $("profileReload").disabled = false; $("profileBar").hidden = true; }
+  }
+}
+
+listen("profile-progress", ({ payload }) => {
+  if (payload.steamId !== profileId || !payload.total) return;
+  $("profileStatus").textContent = `Loading achievements: ${payload.done} of ${payload.total} games…`;
+  $("profileBar").hidden = payload.done >= payload.total;
+  $("profileBar").firstChild.style.width = `${(payload.done / payload.total) * 100}%`;
+});
+
+function renderProfile() {
+  const p = profileData, f = friendById(profileId), isMe = profileId === D.steamId;
+  // Until Steam answers, show what we already know (friends list, or your own name).
+  const who = p || f || (isMe ? { name: D.persona, avatar: D.avatar, state: 1 } : { name: "Loading…", state: 0 });
+  const chip = text => el("span", { className: "chip", textContent: text });
+  const chips = [];
+  if (p?.level != null) chips.push(chip(`Level ${p.level}`));
+  if (p?.created) chips.push(chip(`On Steam since ${new Date(p.created * 1000).getFullYear()}`));
+  if (p?.country) chips.push(chip(p.country));
+  if (isMe) chips.push(chip("This is you"));
+  else if (f) chips.push(chip("Your friend"));
+  const actions = [];
+  if (f && !f.private) {
+    actions.push(el("button", { className: "btn small primary", onclick: () => playTogetherWith(f.steamId) }, uiIcon("users"), " Play together"));
+    if (f.shared > 0) actions.push(el("button", { className: "btn small", onclick: () => compareWith(f) }, uiIcon("trophy"), " Compare achievements"));
+  }
+  actions.push(el("button", { className: "btn small ghost", textContent: "Steam profile",
+    onclick: () => call("open_profile", { steamId: profileId }).catch(() => { }) }));
+
+  const parts = [el("div", { className: "panel profile-head" },
+    avatarWithDot(who, "big"),
+    el("div", { className: "info" },
+      el("h1", { textContent: who.name || "Steam player" }),
+      el("div", { className: "status " + statusClass(who), textContent: isMe ? "You" : statusText(who) }),
+      el("div", { className: "chips" }, ...chips)),
+    el("div", { className: "actions" }, ...actions))];
+
+  if (!p) {
+    parts.push(el("div", { className: "empty", textContent: "Loading their games…" }));
+  } else if (p.private) {
+    parts.push(el("div", { className: "panel intro" },
+      el("h3", { textContent: "Their game details are private" }),
+      el("p", { className: "muted", textContent: `Steam doesn't show ${p.name}'s games to other people, so their games and achievements can't be shown here. Only they can change that, in their Steam privacy settings (Game details: Public).` })));
+  } else {
+    const s = p.stats;
+    parts.push(el("div", { className: "cards" },
+      card(num(s.games), "", `games owned · ${num(s.played)} played`),
+      card(num(Math.round(s.minutes / 60)), "h", isMe ? "played in total" : `played in total · ${hoursText(s.recentMinutes)} in the last 2 weeks`),
+      card(num(s.achievements), "", "achievements unlocked"),
+      card(num(s.perfect), "", "games at 100%", s.started ? s.perfect / s.started : 0, "gold"),
+      card(pct(s.avgCompletion), "", `average completion of ${num(s.started)} started games`, s.avgCompletion)));
+    if (p.unknown) parts.push(el("p", { className: "muted small", textContent: p.unknown === 1 ? "1 played game is private, so its achievements are not counted." : `${num(p.unknown)} played games are private, so their achievements are not counted.` }));
+    const search = el("input", { type: "search", placeholder: isMe ? "Search your games" : "Search their games", value: profileView.q, spellcheck: false });
+    search.addEventListener("input", () => { profileView.q = search.value; profileView.all = false; renderProfileGames(); });
+    const select = (key, options) => {
+      const s = el("select", {}, ...options.map(([v, t]) => el("option", { value: v, textContent: t, selected: profileView[key] === v })));
+      s.onchange = () => { profileView[key] = s.value; profileView.all = false; renderProfileGames(); };
+      return s;
+    };
+    parts.push(
+      el("div", { className: "section-head" }, el("h2", { textContent: isMe ? "Your games" : "Games" }),
+        el("span", { className: "muted", textContent: isMe ? "everything in your library" : "click a game you own too to open it" })),
+      el("div", { className: "tools" }, search,
+        select("filter", [["all", "All games"], ["played", "Played"], ["achievements", "With achievements"], ["started", "Started, not 100%"], ["perfect", "100%"]]),
+        select("sort", [["hours", "Most played"], ["recent", "Played lately"], ["completion", "Highest completion"], ["name", "Name (A to Z)"]])),
+      el("div", { className: "panel flush profile-games", id: "profileGames" }));
+  }
+  $("profileBody").replaceChildren(...parts);
+  if (p && !p.private) renderProfileGames();
+}
+
+function renderProfileGames() {
+  const p = profileData, isMe = profileId === D.steamId;
+  const done = g => g.total ? g.unlocked / g.total : -1;
+  const filters = {
+    all: () => true,
+    played: g => g.minutes > 0,
+    achievements: g => g.total > 0,
+    started: g => g.total > 0 && g.unlocked > 0 && g.unlocked < g.total,
+    perfect: g => g.total > 0 && g.unlocked === g.total,
+  };
+  const sorts = {
+    hours: (a, b) => b.minutes - a.minutes,
+    recent: (a, b) => b.recentMinutes - a.recentMinutes || b.lastPlayed - a.lastPlayed,
+    completion: (a, b) => done(b) - done(a) || b.minutes - a.minutes,
+    name: (a, b) => a.name.localeCompare(b.name),
+  };
+  const q = profileView.q.trim().toLowerCase();
+  const list = p.games.filter(g => filters[profileView.filter](g) && (!q || g.name.toLowerCase().includes(q))).sort(sorts[profileView.sort]);
+  const max = profileView.all ? list.length : 60;
+  const rows = list.slice(0, max).map(g => profileRow(g, isMe));
+  $("profileGames").replaceChildren(...(rows.length ? rows : [el("div", { className: "empty", style: "border:none", textContent: "No games here." })]),
+    ...(list.length > max ? [el("button", { className: "btn small show-more", textContent: `Show all ${num(list.length)}`,
+      onclick: () => { profileView.all = true; renderProfileGames(); } })] : []));
+}
+
+function profileRow(g, isMe) {
+  const mine = byId.get(g.appid);
+  const pic = g.icon
+    ? el("div", { className: "pg-pic" }, el("img", { src: g.icon, loading: "lazy", alt: "" }))
+    : cover(mine || { id: g.appid, name: g.name }, "pg-pic wide");
+  let ach;
+  if (g.total > 0) {
+    const f = g.unlocked / g.total;
+    ach = el("div", { className: "pg-ach" }, bar(f, f === 1 ? "gold" : ""),
+      el("span", { className: "v", textContent: `${num(g.unlocked)} / ${num(g.total)}` }));
+  } else {
+    const why = g.stats && g.minutes === 0 ? "not started" : g.stats && g.total == null && g.minutes > 0 ? "private" : "no achievements";
+    ach = el("div", { className: "pg-ach muted small", textContent: why });
+  }
+  const you = !isMe && mine && mine.total ? el("span", { className: "pg-you small", title: "Your own progress in this game", textContent: `You: ${pct(mine.unlocked / mine.total)}` }) : el("span");
+  return el("div", { className: "pg-row" + (mine ? " clickable" : ""), onclick: mine ? () => openGame(g.appid) : null },
+    pic,
+    el("div", { className: "name", title: g.name },
+      el("span", { textContent: g.name }),
+      g.total > 0 && g.unlocked === g.total ? el("span", { className: "star", textContent: " ★" }) : null),
+    el("span", { className: "pg-hours", textContent: hoursText(g.minutes), title: g.recentMinutes ? `${hoursText(g.recentMinutes)} in the last 2 weeks` : "" }),
+    ach,
+    you,
+    el("span", { className: "muted small pg-date", textContent: g.lastPlayed ? dateStr(g.lastPlayed) : "" }));
+}
+
+function playTogetherWith(id) {
+  if (!picked.includes(id)) {
+    picked = [...picked, id];
+    try { localStorage.setItem(PICK_KEY, JSON.stringify(picked)); } catch { }
+  }
+  togetherOn = true;
+  $("compareView").hidden = true;
+  goTab("friends");
+  renderFriends();
+}
+
+let compareFromProfile = null; // "Back" in the compare view returns to this profile
+function compareWith(f) {
+  goTab("friends");
+  compareFriend(f);
+  compareFromProfile = f.steamId;
+}
+
+$("profileBack").onclick = () => goTab(profileFrom || "overview");
+$("profileReload").onclick = () => profileId && loadProfile(profileId);
+$("btnMyProfile").onclick = () => openProfile(D.steamId);
+
+// The search box in the top bar: a friend's name, a profile link, a custom name or a SteamID.
+$("playerSearchForm").onsubmit = async e => {
+  e.preventDefault();
+  const input = $("playerSearch"), text = input.value.trim();
+  if (!text) return;
+  const friend = friendsData?.friends.find(f => f.name.toLowerCase() === text.toLowerCase());
+  if (friend) { input.value = ""; input.blur(); openProfile(friend.steamId); return; }
+  input.disabled = true;
+  try {
+    const id = await call("find_profile", { text });
+    input.value = "";
+    openProfile(id);
+  } catch { } finally {
+    input.disabled = false;
+  }
+};
 
 // ---------- Discover (games to buy) ----------
 let suggestions = null;   // { created, items } or null
@@ -1194,7 +1544,12 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
   window.scrollTo(0, 0);
 });
-$("profileBtn").onclick = e => { e.stopPropagation(); $("profileBtn").classList.toggle("open"); };
+$("profileBtn").onclick = e => {
+  e.stopPropagation();
+  // A click on a menu item closes the menu; a click on the name opens or closes it.
+  if (e.target.closest(".menu button")) $("profileBtn").classList.remove("open");
+  else $("profileBtn").classList.toggle("open");
+};
 document.addEventListener("click", () => $("profileBtn").classList.remove("open"));
 $("btnFullSync").onclick = () => runSync(true, false);
 $("btnSignOut").onclick = async () => {
