@@ -467,3 +467,11 @@ dialog.settings-dlg { width: min(640px, 92vw); }
 }
 .toast.error { border-color: var(--bad); }
 .toast.ok { border-color: var(--accent); }
+
+/* ---------- Line icons (icon() in app.js; no emoji in the app) ---------- */
+.ic {
+  width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.ic.gold { color: var(--warn); }
+.ic.flame { color: #f0883e; }

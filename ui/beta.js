@@ -5,12 +5,12 @@
 
 (function () {
   const TYPES = {
-    new: ["✨", "New"],
-    better: ["⬆", "Better"],
-    fixed: ["🔧", "Fixed"],
-    changed: ["🔄", "Changed"],
-    removed: ["➖", "Removed"],
-    problem: ["⚠", "Known problem"],
+    new: ["sparkle", "New"],
+    better: ["arrowUp", "Better"],
+    fixed: ["wrench", "Fixed"],
+    changed: ["refresh", "Changed"],
+    removed: ["minus", "Removed"],
+    problem: ["warning", "Known problem"],
   };
   const ROLE_NAMES = { creator: "Creator", admin: "Admin", tester: "Tester", user: "User" };
   const SEEN_KEY = "completionist.seenVersion";
@@ -18,6 +18,7 @@
   const isAdmin = r => r === "admin" || r === "creator";
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const LOG = window.CHANGELOG || [];
+  const NOTE_MAX = 500; // longest feedback note (same limit in src/release.rs)
 
   let info = null;        // from get_role
   let started = false;
@@ -71,7 +72,7 @@
   function showPill() {
     const pill = $("updatePill");
     pill.hidden = !pending;
-    if (pending) pill.textContent = `⬇ ${pending.beta ? "Test version" : "Update"} ${pending.version} ready`;
+    if (pending) pill.replaceChildren(uiIcon("download"), ` ${pending.beta ? "Test version" : "Update"} ${pending.version} ready`);
   }
   $("updatePill").onclick = async () => {
     if (!pending) return;
@@ -121,7 +122,7 @@
         el("h3", { textContent: v.title }),
         el("span", { className: "muted small", textContent: `Version ${v.version} · ${v.date}` })),
       ...groups.flatMap(([type, list]) => [
-        el("h4", { className: "news-group t-" + type, textContent: `${TYPES[type][0]} ${TYPES[type][1]}` }),
+        el("h4", { className: "news-group t-" + type }, uiIcon(TYPES[type][0]), " " + TYPES[type][1]),
         ...list.map(c => changeRow(v.version, c, canVote)),
       ]));
     $("newsTour").disabled = !v.changes.some(c => c.tour);
@@ -144,20 +145,27 @@
         renderNews();
       } catch { }
     };
-    const voteBtn = (v, text, label) => el("button", {
-      className: "vote" + (fb.vote === v ? " on" : ""), textContent: text, title: label, "aria-label": label,
+    const voteBtn = (v, iconName, label) => el("button", {
+      className: "vote" + (fb.vote === v ? " on" : ""), title: label, "aria-label": label,
       onclick: () => save(fb.vote === v ? 0 : v, fb.note),
-    });
-    const note = el("textarea", { className: "note", rows: 2, placeholder: "What do you think? What's good, what's bad, what's broken?", value: fb.note || "" });
-    note.hidden = !fb.note;
+    }, uiIcon(iconName));
+    const note = el("textarea", { className: "note", rows: 2, maxLength: NOTE_MAX, placeholder: "What do you think? What's good, what's bad, what's broken?", value: fb.note || "" });
+    const count = el("div", { className: "note-count muted small" });
+    const showCount = () => {
+      count.textContent = `${note.value.length} / ${NOTE_MAX}`;
+      count.classList.toggle("full", note.value.length >= NOTE_MAX);
+    };
+    showCount();
+    note.hidden = count.hidden = !fb.note;
+    note.addEventListener("input", showCount);
     note.addEventListener("change", () => save(fb.vote, note.value));
     row.append(el("div", { className: "feedback" },
-      voteBtn(1, "👍", "I like this"),
-      voteBtn(-1, "👎", "I don't like this"),
+      voteBtn(1, "thumbsUp", "I like this"),
+      voteBtn(-1, "thumbsDown", "I don't like this"),
       el("button", { className: "link small", textContent: fb.note ? "Edit note" : "Add a note",
-        onclick: () => { note.hidden = false; note.focus(); } }),
+        onclick: () => { note.hidden = count.hidden = false; note.focus(); } }),
       fb.vote || fb.note ? el("span", { className: "muted small", textContent: "✓ saved" }) : null),
-      note);
+      note, count);
     return row;
   }
 
@@ -174,8 +182,8 @@
   async function copyFeedback() {
     let list = [];
     try { list = await call("get_feedback"); } catch { return; }
-    if (!list.length) { toast("No feedback yet. Use 👍 / 👎 or “Add a note” in What's new."); return; }
-    const vote = v => v > 0 ? "👍 like" : v < 0 ? "👎 don't like" : "no vote";
+    if (!list.length) { toast("No feedback yet. Use the thumbs up / down buttons or “Add a note” in What's new."); return; }
+    const vote = v => v > 0 ? "like" : v < 0 ? "don't like" : "no vote";
     const lines = [`Completionist feedback from ${D?.persona || "a tester"} (app ${info?.version || "?"})`, ""];
     for (const f of list.slice().sort((a, b) => b.version.localeCompare(a.version) || a.change.localeCompare(b.change))) {
       lines.push(`[${f.version}] ${f.title || f.change}: ${vote(f.vote)}`);
@@ -234,7 +242,7 @@
     await wait(60);
 
     $("tourStep").textContent = steps.length > 1 ? `${stepIndex + 1} of ${steps.length}` : "";
-    $("tourTitle").textContent = `${TYPES[c.type][0]} ${c.title}`;
+    $("tourTitle").replaceChildren(uiIcon(TYPES[c.type][0]), " " + c.title);
     $("tourText").textContent = c.text;
     $("tourBack").hidden = steps.length < 2;
     $("tourBack").disabled = stepIndex === 0;
@@ -317,7 +325,7 @@
     const fbCount = info.feedbackCount;
     $("adminFeedbackText").textContent = (fbCount
       ? `${fbCount} feedback item(s) saved on this computer.`
-      : "No feedback yet. Open “What's new” and use 👍 / 👎 or “Add a note”.")
+      : "No feedback yet. Open “What's new” and use the thumbs up / down buttons or “Add a note”.")
       + (role === "creator" ? " It is saved in feedback.json (Open data folder)." : " Copy it and send it to the creator.");
 
     $("adminTesters").hidden = !isAdmin(role);

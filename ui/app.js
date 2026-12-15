@@ -17,6 +17,44 @@ function el(tag, props = {}, ...children) {
   for (const c of children) if (c != null) e.append(c);
   return e;
 }
+
+// Line icons (no emoji anywhere in the app: Flurkel's wish). Drawn with the text color,
+// so they follow the theme. Shapes based on Lucide icons (ISC license).
+const ICONS = {
+  thumbsUp: ["M7 10v12", "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"],
+  thumbsDown: ["M17 14V2", "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"],
+  trophy: ["M6 9H4.5a2.5 2.5 0 0 1 0-5H6", "M18 9h1.5a2.5 2.5 0 0 0 0-5H18", "M4 22h16", "M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22", "M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22", "M18 2H6v7a6 6 0 0 0 12 0V2Z"],
+  award: ["M12 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z", "M15.48 12.89 17 22l-5-3-5 3 1.52-9.11"],
+  gift: ["M4 8h16a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z", "M12 8v13", "M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7", "M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"],
+  flame: ["M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5Z"],
+  search: ["M11 3a8 8 0 1 1 0 16 8 8 0 0 1 0-16Z", "m21 21-4.3-4.3"],
+  play: ["M7 4v16l13-8Z"],
+  sparkle: ["M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z", "M19 15v4", "M17 17h4"],
+  arrowUp: ["M12 19V5", "m5 12 7-7 7 7"],
+  wrench: ["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"],
+  refresh: ["M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5", "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", "M8 16H3v5"],
+  minus: ["M5 12h14"],
+  warning: ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z", "M12 9v4", "M12 17h.01"],
+  download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"],
+  shield: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z", "m9 12 2 2 4-4"],
+};
+/** An icon as an <svg> element, sized like the text around it. */
+function uiIcon(name, extraClass = "") {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", ("ic " + extraClass).trim());
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name] || []) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+// Static icons in index.html: <span data-icon="shield"></span>
+document.querySelectorAll("[data-icon]").forEach(e => e.replaceWith(uiIcon(e.dataset.icon)));
+
 const num = n => n.toLocaleString("en-US");
 const hours = minutes => {
   const h = minutes / 60;
@@ -265,7 +303,7 @@ function renderOverview() {
 
   const next = games(D.next);
   $("nextList").replaceChildren(...(next.length ? next.map(nextCard)
-    : [el("div", { className: "empty", textContent: "Nothing left to do. Every game is 100%! 🏆" })]));
+    : [el("div", { className: "empty" }, uiIcon("trophy", "gold"), " Nothing left to do. Every game is 100%!")]));
 
   const notes = [];
   if (P.notLoaded) notes.push(`${P.notLoaded} game(s) could not be loaded yet and will be tried again at the next refresh.`);
@@ -300,8 +338,8 @@ function goalCard(goal) {
   const frac = goal.target ? Math.min(1, goal.current / goal.target) : 0;
   const g = goal.appid ? byId.get(goal.appid) : null;
   const icon = g ? cover(g, "thumb")
-    : el("div", { className: "goal-icon", textContent: goal.type === "perfectGames" ? "★" : "🏅" });
-  let meta = goal.complete ? "Done! 🎉" : `${num(goal.current)} of ${num(goal.target)}`;
+    : el("div", { className: "goal-icon" }, goal.type === "perfectGames" ? "★" : uiIcon("award"));
+  let meta = goal.complete ? "Done!" : `${num(goal.current)} of ${num(goal.target)}`;
   if (!goal.complete && goal.type === "finishGame") meta += ` achievements · ${goal.target - goal.current} left`;
   const remove = el("button", { className: "icon-btn", title: "Remove this goal", "aria-label": "Remove this goal", textContent: "✕",
     onclick: async e => {
@@ -318,10 +356,10 @@ function goalCard(goal) {
     remove);
 }
 
-/** "🎁 Reward: Game (€9.99)", with a link to the store page. */
+/** "Reward: Game (€9.99)" with a gift icon, and a link to the store page. */
 function rewardLine(r, unlocked) {
   return el("div", { className: "reward" + (unlocked ? " unlocked" : "") },
-    unlocked ? "🎁 You earned it: " : "🎁 Reward: ",
+    uiIcon("gift"), unlocked ? " You earned it: " : " Reward: ",
     el("button", { className: "link", textContent: r.name, title: "Open the store page",
       onclick: e => { e.stopPropagation(); call("open_store_page", { appid: r.appid }).catch(() => { }); } }),
     r.price ? el("span", { className: "muted", textContent: ` (${r.price})` }) : null);
@@ -424,7 +462,7 @@ function renderProgress() {
   const H = D.history;
   const days = n => `${n} day${n === 1 ? "" : "s"}`;
   $("histCards").replaceChildren(
-    card(H.streak ? "🔥 " + days(H.streak) : "–", "", H.streak ? "streak: achievements every day" : "no streak right now"),
+    card(H.streak ? el("span", {}, uiIcon("flame", "flame"), " " + days(H.streak)) : "–", "", H.streak ? "streak: achievements every day" : "no streak right now"),
     card(days(H.bestStreak), "", "your best streak ever"),
     card(num(H.thisWeek), "", "achievements this week"),
     card(num(H.thisMonth), "", "achievements this month"),
@@ -667,7 +705,7 @@ function renderGame(g, fresh) {
     body.push(el("div", { className: "friends-box", id: "dlgFriends", hidden: true }));
     if (todo.length) {
       body.push(el("div", { className: "ach-head" }, el("h3", { textContent: `Still to do (${todo.length})` }),
-        el("span", { className: "muted small", textContent: "easiest first · % = players who have it · ▶ and 🔍 find a guide" })));
+        el("span", { className: "muted small", textContent: "easiest first · % = players who have it · the play and search buttons find a guide" })));
       body.push(...todo.map(a => achRow(a, g)));
     } else {
       body.push(el("p", { className: "done", style: "margin-top:20px", textContent: "★ You have every achievement in this game!" }));
@@ -774,8 +812,8 @@ function achRow(a, g) {
 
   let tools = null;
   if (!a.unlocked) {
-    const guide = (video, label, text) => el("button", { className: "icon-btn", title: label, "aria-label": label, textContent: text,
-      onclick: () => call("open_achievement_guide", { game: g.name, achievement: a.name, video }).catch(() => { }) });
+    const guide = (video, label, iconName) => el("button", { className: "icon-btn", title: label, "aria-label": label,
+      onclick: () => call("open_achievement_guide", { game: g.name, achievement: a.name, video }).catch(() => { }) }, uiIcon(iconName));
     const mark = el("button", { className: "btn tiny" + (a.impossible ? "" : " ghost"),
       textContent: a.impossible ? "Count it again" : "Impossible?",
       title: a.impossible ? "" : "Mark as impossible to get (removed, broken, or an old event). It won't count for 100%.",
@@ -787,8 +825,8 @@ function achRow(a, g) {
         } catch { }
       } });
     tools = el("div", { className: "ach-tools" },
-      a.impossible ? null : guide(true, "Find a video guide (YouTube)", "▶"),
-      a.impossible ? null : guide(false, "Search a guide on the web", "🔍"),
+      a.impossible ? null : guide(true, "Find a video guide (YouTube)", "play"),
+      a.impossible ? null : guide(false, "Search a guide on the web", "search"),
       mark);
   }
   return el("div", { className: "ach" + (a.unlocked ? " got" : "") + (a.impossible ? " impossible" : "") },
@@ -951,7 +989,7 @@ function suggestCard(s) {
   const c = cover(g, "cover");
   if (s.price) c.append(el("span", { className: "pct price", textContent: s.price }));
   const facts = [
-    `👍 ${Math.round(s.reviewPercent)}% of ${num(s.reviewCount)} reviews`,
+    `${Math.round(s.reviewPercent)}% positive (${num(s.reviewCount)} reviews)`,
     `${s.achievements} achievements`,
   ].join(" · ");
   return el("div", { className: "gcard suggest" }, c,
@@ -966,9 +1004,9 @@ function suggestCard(s) {
         el("span", {},
           el("button", { className: "btn small ghost", textContent: "Store", onclick: () => call("open_store_page", { appid: s.appid }).catch(() => { }) }),
           " ",
-          el("button", { className: "btn small", textContent: "🎁 Make it a reward",
+          el("button", { className: "btn small",
             title: "Pick one of your games to finish first. When it's 100%, you buy this game.",
-            onclick: () => openGoalDialog({ reward: { appid: s.appid, name: s.name, image: s.image, price: s.price } }) })))));
+            onclick: () => openGoalDialog({ reward: { appid: s.appid, name: s.name, image: s.image, price: s.price } }) }, uiIcon("gift"), " Make it a reward")))));
 }
 
 $("btnFindGames").onclick = async () => {

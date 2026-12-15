@@ -683,7 +683,7 @@ async fn install_update(app: AppHandle, switch: Option<bool>) -> Result<(), Stri
     app.restart();
 }
 
-/// Saves a tester's 👍/👎 and note for one change in the changelog.
+/// Saves a tester's vote (like / don't like) and note for one change in the changelog.
 #[tauri::command]
 async fn save_feedback(item: Feedback) -> Result<Vec<Feedback>, String> {
     background(move || release::save_feedback(item)).await

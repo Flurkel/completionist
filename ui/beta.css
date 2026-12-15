@@ -47,11 +47,15 @@ dialog.news-dlg { width: min(720px, 94vw); }
 .change .desc { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .change .feedback { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; margin-top: 4px; }
 .vote {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px; font-size: 14px;
-  filter: grayscale(1); opacity: .7;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; font-size: 14px;
+  color: var(--muted); cursor: pointer;
 }
-.vote:hover { opacity: 1; filter: none; }
-.vote.on { filter: none; opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+.vote:hover { color: var(--text); border-color: var(--muted); }
+.vote.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+.vote.on .ic { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
+.change .note-count { grid-column: 1 / -1; text-align: right; margin-top: 2px; }
+.change .note-count.full { color: var(--warn); }
 .change .note {
   grid-column: 1 / -1; width: 100%; resize: vertical; font: inherit; font-size: 13px; color: var(--text);
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 9px; margin-top: 4px;

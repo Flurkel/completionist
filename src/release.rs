@@ -175,6 +175,9 @@ pub struct Feedback {
     pub time: u64,
 }
 
+/// Longest feedback note in characters (same limit as `NOTE_MAX` in ui/beta.js).
+pub const NOTE_MAX: usize = 500;
+
 pub fn load_feedback() -> Result<Vec<Feedback>, String> {
     store::read_data("feedback.json")
 }
@@ -183,7 +186,7 @@ pub fn load_feedback() -> Result<Vec<Feedback>, String> {
 pub fn save_feedback(mut item: Feedback) -> Result<Vec<Feedback>, String> {
     let mut list = load_feedback()?;
     list.retain(|f| !(f.version == item.version && f.change == item.change));
-    item.note = item.note.trim().chars().take(2000).collect();
+    item.note = item.note.trim().chars().take(NOTE_MAX).collect();
     item.vote = item.vote.clamp(-1, 1);
     if item.vote != 0 || !item.note.is_empty() {
         item.time = now();
