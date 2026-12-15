@@ -635,18 +635,21 @@ async fn set_channel(channel: String) -> Result<(), String> {
 /// Finds the version to update to. `switch` = changing channel: then an older version
 /// is allowed too (going back from a beta to the normal version).
 async fn find_update(app: &AppHandle, switch: bool) -> Result<Option<Update>, String> {
-    let url = background(|| release::manifest_url(uses_beta()?)).await?;
+    let beta = background(uses_beta).await?;
+    let url = background(move || release::manifest_url(beta)).await?;
     let url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
     let mut builder = app.updater_builder().endpoints(vec![url]).map_err(|e| e.to_string())?;
     if switch {
         builder = builder.version_comparator(|current, remote| remote.version != current);
     }
-    builder
-        .build()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| format!("Could not check for updates right now ({e})."))
+    match builder.build().map_err(|e| e.to_string())?.check().await {
+        Ok(update) => Ok(update),
+        Err(e) => {
+            // Usually this means: nothing published on GitHub yet. Say that plainly.
+            let none = background(move || Ok(release::no_versions_yet(beta))).await.unwrap_or(false);
+            Err(if none { release::NO_VERSIONS.to_string() } else { format!("Could not check for updates right now ({e}).") })
+        }
+    }
 }
 
 /// Asks GitHub if there is another version for your channel.

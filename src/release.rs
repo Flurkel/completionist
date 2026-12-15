@@ -130,18 +130,30 @@ pub fn manifest_url(beta: bool) -> Result<String, String> {
     if !beta {
         return Ok(format!("https://github.com/{REPO}/releases/latest/download/latest.json"));
     }
+    pick_newest(&releases()?, true)
+        .map(|(_, url)| url)
+        .ok_or_else(|| NO_VERSIONS.into())
+}
+
+pub const NO_VERSIONS: &str =
+    "There is no version on GitHub yet, so there is nothing to update to. This starts working after the first release.";
+
+/// The releases on GitHub (newest 30).
+fn releases() -> Result<Vec<GhRelease>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=30");
-    let releases: Vec<GhRelease> = http()?
+    http()?
         .get(&url)
         .header("Accept", "application/vnd.github+json")
         .send()
         .and_then(|r| r.error_for_status())
         .map_err(|e| format!("Could not ask GitHub for versions: {}", e.without_url()))?
         .json()
-        .map_err(|e| format!("GitHub gave an unexpected answer: {}", e.without_url()))?;
-    pick_newest(&releases, true)
-        .map(|(_, url)| url)
-        .ok_or_else(|| "There are no versions on GitHub yet.".into())
+        .map_err(|e| format!("GitHub gave an unexpected answer: {}", e.without_url()))
+}
+
+/// True when GitHub has no version yet for this channel (used to explain a failed update check).
+pub fn no_versions_yet(beta: bool) -> bool {
+    releases().is_ok_and(|list| pick_newest(&list, beta).is_none())
 }
 
 /// One tester's opinion about one change in the changelog.

@@ -42,6 +42,30 @@ jobs:
           "body=$body" >> $env:GITHUB_OUTPUT
           Write-Host "Version $v (beta: $beta)"
 
+      # Checks the signing key before the long build, with a clear message if it is wrong.
+      # It never prints the key. Spaces or empty lines around it are removed.
+      - name: Check the signing key
+        shell: pwsh
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $k = "$env:KEY".Trim()
+          if (-not $k) {
+            Write-Host "::error::The secret TAURI_SIGNING_PRIVATE_KEY is missing or empty. Add it in Settings > Secrets and variables > Actions (name exactly TAURI_SIGNING_PRIVATE_KEY)."
+            exit 1
+          }
+          try { $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($k)) } catch { $text = "" }
+          # A real key is 2 lines: "untrusted comment: ... secret key" + a long line (212 characters).
+          $lines = @($text -split "`n" | Where-Object { $_.Trim() })
+          $ok = $lines.Count -eq 2 -and $lines[0].Contains("secret key") -and $lines[1].Trim().Length -eq 212
+          if (-not $ok) {
+            Write-Host "::error::The secret TAURI_SIGNING_PRIVATE_KEY is not a valid key ($($k.Length) characters). Paste the whole contents of completionist.key again (one long line), nothing else."
+            exit 1
+          }
+          Write-Host "::add-mask::$k"
+          "TAURI_SIGNING_PRIVATE_KEY=$k" >> $env:GITHUB_ENV
+          Write-Host "The signing key looks good."
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -50,8 +74,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # The secret key that signs updates (made with `cargo tauri signer generate`).
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # TAURI_SIGNING_PRIVATE_KEY (the key that signs updates) comes from the check step above.
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
