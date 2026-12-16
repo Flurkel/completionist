@@ -389,8 +389,9 @@ impl Steam {
         Ok(all)
     }
 
-    /// Popular, released games in the store with this tag (app ids, best sellers first).
-    pub fn store_games_with_tag(&self, tagid: u32, count: u32, country: &str) -> Result<Vec<u32>, String> {
+    /// Popular, released games in the store that have ALL these tags (app ids, best sellers first).
+    /// `free_only`: only free-to-play games.
+    pub fn store_games_with_tags(&self, tagids: &[u32], count: u32, free_only: bool, country: &str) -> Result<Vec<u32>, String> {
         #[derive(Deserialize)]
         struct Resp {
             response: Inner,
@@ -404,15 +405,18 @@ impl Steam {
         struct Id {
             appid: u32,
         }
+        // Each group in tagids_must_match must match (AND), so one group per tag.
+        let groups: Vec<_> = tagids.iter().map(|t| serde_json::json!({ "tagids": [t] })).collect();
+        let mut filters = serde_json::json!({
+            "released_only": true,
+            "type_filters": { "include_games": true },
+            "tagids_must_match": groups,
+        });
+        if free_only {
+            filters["price_filters"] = serde_json::json!({ "only_free_items": true });
+        }
         let input = serde_json::json!({
-            "query": {
-                "start": 0, "count": count, "sort": 12, // 12 = best sellers
-                "filters": {
-                    "released_only": true,
-                    "type_filters": { "include_games": true },
-                    "tagids_must_match": [{ "tagids": [tagid] }],
-                },
-            },
+            "query": { "start": 0, "count": count, "sort": 12, "filters": filters }, // 12 = best sellers
             "context": { "language": "english", "country_code": country },
         })
         .to_string();

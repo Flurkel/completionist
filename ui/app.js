@@ -262,8 +262,9 @@ listen("sync-event", ({ payload }) => {
 async function runSync(full, first) {
   if (syncing) return;
   syncing = true;
-  $("btnRefresh").disabled = true;
-  $("btnRefresh").textContent = "Loading…";
+  $("btnRefresh").disabled = $("btnRefreshMore").disabled = true;
+  $("refreshSplit").classList.add("busy");
+  $("refreshLabel").textContent = full ? "Reloading all…" : "Loading…";
   $("syncInfo").textContent = "Loading…";
   try {
     const d = await invoke("sync_now", { full });
@@ -277,8 +278,9 @@ async function runSync(full, first) {
     if (first) { renderSetup(); show("setup"); }
   } finally {
     syncing = false;
-    $("btnRefresh").disabled = false;
-    $("btnRefresh").textContent = "↻ Refresh";
+    $("btnRefresh").disabled = $("btnRefreshMore").disabled = false;
+    $("refreshSplit").classList.remove("busy");
+    $("refreshLabel").textContent = "Refresh";
     updateSyncInfo();
   }
 }
@@ -325,15 +327,59 @@ function card(big, small, label, frac, barClass) {
     frac === undefined ? null : bar(frac, barClass));
 }
 
+/** A round progress ring (SVG) with text in the middle. */
+function ring(frac, big, small) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 120 120");
+  svg.setAttribute("class", "ring-svg");
+  const circle = (cls, dash) => {
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", "60"); c.setAttribute("cy", "60"); c.setAttribute("r", "52");
+    c.setAttribute("class", cls);
+    if (dash != null) {
+      const len = 2 * Math.PI * 52;
+      c.setAttribute("stroke-dasharray", `${len * Math.max(0, Math.min(1, frac))} ${len}`);
+    }
+    return c;
+  };
+  svg.append(circle("ring-bg"), circle("ring-fg", true));
+  return el("div", { className: "ring" }, svg,
+    el("div", { className: "ring-text" }, el("b", { textContent: big }), el("span", { textContent: small })));
+}
+
+/** The panel at the top of the Overview: overall progress, the main numbers and this week/month. */
+function renderHero() {
+  const P = D.progress, H = D.history || {};
+  const achFrac = P.achievementsUnlocked / Math.max(1, P.achievementsTotal);
+  const close = P.buckets[3] || 0; // 90-99%
+  let line = `${num(P.perfect)} of ${num(P.withAchievements)} games are 100%.`;
+  if (close) line += ` ${num(close)} more ${close === 1 ? "is" : "are"} over 90%.`;
+  const stat = (big, label) => el("div", { className: "ov-stat" }, el("b", { textContent: big }), el("span", { textContent: label }));
+  const streak = H.streak ? `${H.streak} day${H.streak === 1 ? "" : "s"}` : "0 days";
+  $("ovHero").replaceChildren(
+    ring(achFrac, pct(achFrac), "of all achievements"),
+    el("div", { className: "ov-hero-main" },
+      el("h1", { textContent: D.persona ? `${D.persona}'s road to 100%` : "Your road to 100%" }),
+      el("p", { className: "muted", textContent: line }),
+      el("div", { className: "ov-stats" },
+        stat(`${num(P.perfect)} / ${num(P.withAchievements)}`, "games at 100%"),
+        stat(num(P.achievementsUnlocked), `of ${num(P.achievementsTotal)} achievements`),
+        stat(pct(P.averageCompletion), `average of ${num(P.started)} started games`),
+        stat(`${num(Math.round(P.totalMinutes / 60))} h`, "played"))),
+    H.thisMonth != null ? el("div", { className: "ov-momentum" },
+      el("div", { className: "muted small mom-title", textContent: "Achievements unlocked" }),
+      el("div", { className: "mom-row" }, el("span", { textContent: "This week" }), el("b", { textContent: num(H.thisWeek || 0) })),
+      el("div", { className: "mom-row" }, el("span", { textContent: "This month" }), el("b", { textContent: num(H.thisMonth || 0) })),
+      el("div", { className: "mom-row" }, el("span", {}, uiIcon("flame", "flame"), " Streak"), el("b", { textContent: streak })),
+      H.bestStreak ? el("div", { className: "muted small", textContent: `Best streak: ${H.bestStreak} days` }) : null) : null);
+}
+
+let showAllNext = false;
+
 function renderOverview() {
   const P = D.progress;
-  $("cards").replaceChildren(
-    card(num(P.perfect), ` / ${num(P.withAchievements)}`, "games at 100%", P.perfect / Math.max(1, P.withAchievements), "gold"),
-    card(num(P.achievementsUnlocked), "", `of ${num(P.achievementsTotal)} achievements (${pct(P.achievementsUnlocked / Math.max(1, P.achievementsTotal))})`,
-      P.achievementsUnlocked / Math.max(1, P.achievementsTotal)),
-    card(pct(P.averageCompletion), "", `average completion of ${P.started} started games`, P.averageCompletion),
-    card(num(Math.round(P.totalMinutes / 60)), " h", `played in ${P.playedGames} of ${P.totalGames} games`),
-  );
+  renderHero();
 
   const buckets = [["Not started", "#3a4652"], ["1–49%", "#e5604b"], ["50–89%", "#e5a84b"], ["90–99%", "#9bd46c"], ["100%", "#4cc38a"]];
   const sum = P.buckets.reduce((a, b) => a + b, 0) || 1;
@@ -347,9 +393,23 @@ function renderOverview() {
     el("span", { style: `--c:${color}`, textContent: `${label}: ${P.buckets[i]}` })));
   $("distNote").textContent = `${P.withAchievements} games with achievements`;
 
-  const next = games(D.next);
-  $("nextList").replaceChildren(...(next.length ? next.map(nextCard)
-    : [el("div", { className: "empty" }, uiIcon("trophy", "gold"), " Nothing left to do. Every game is 100%!")]));
+  // Keep going: unfinished games you played in the last 30 days, newest first.
+  const monthAgo = Date.now() / 1000 - 30 * 86400;
+  const recent = D.games
+    .filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.lastPlayed > monthAgo)
+    .sort((a, b) => b.lastPlayed - a.lastPlayed)
+    .slice(0, 4);
+  $("continueBox").hidden = !recent.length;
+  $("continueList").replaceChildren(...recent.map(g => ovRow(g, `played ${ago(g.lastPlayed)}`)));
+
+  // Play next: the easiest to finish, without the games already shown above.
+  const shownIds = new Set(recent.map(g => g.id));
+  const next = games(D.next).filter(g => !shownIds.has(g.id));
+  const max = showAllNext ? next.length : 6;
+  $("nextList").replaceChildren(...(next.length
+    ? [...next.slice(0, max).map(g => ovRow(g, null)),
+      next.length > 6 ? el("div", { className: "ov-more" }, moreButton(next.length, showAllNext, () => { showAllNext = !showAllNext; renderOverview(); }, "games")) : null].filter(Boolean)
+    : [el("div", { className: "empty", style: "border:none" }, uiIcon("trophy", "gold"), " Nothing left to do. Every game is 100%!")]));
 
   const notes = [];
   if (P.notLoaded) notes.push(`${P.notLoaded} game(s) could not be loaded yet and will be tried again at the next refresh.`);
@@ -359,25 +419,35 @@ function renderOverview() {
   $("syncNotice").textContent = notes.join(" ");
 }
 
-function nextCard(g) {
-  const c = cover(g, "cover");
-  c.append(el("span", { className: "pct", textContent: pct(g.pct) }));
+/** Why a game is a good next pick, in a few words. */
+function nextReason(g) {
   const left = g.total - g.unlocked;
-  const meta = `${left} achievement${left === 1 ? "" : "s"} left` +
-    (g.rarestLeft != null ? ` · hardest: ${g.rarestLeft.toFixed(1)}% of players` : "");
-  return el("div", { className: "gcard", onclick: () => openGame(g.id) }, c,
+  const parts = [left === 1 ? "Just 1 achievement left" : `${left} achievements left`];
+  if (g.rarestLeft != null) parts.push(`hardest one: ${g.rarestLeft < 0.1 ? "under 0.1" : g.rarestLeft.toFixed(1)}% of players have it`);
+  if (g.left != null) parts.push(`about ${fmtH(g.left)} to go`);
+  return parts.join(" · ");
+}
+
+/** One game in an Overview list: picture, name, progress and why. `note` = small text on the right. */
+function ovRow(g, note) {
+  return el("div", { className: "ov-row", onclick: () => openGame(g.id) },
+    cover(g, "thumb"),
     el("div", { className: "info" },
       el("div", { className: "name", textContent: g.name, title: g.name }),
-      bar(g.pct),
-      el("div", { className: "meta", textContent: meta }),
-      leftBadge(g)));
+      el("div", { className: "ov-bar" }, bar(g.pct, g.pct >= 0.9 ? "close" : ""), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
+      el("div", { className: "meta", textContent: nextReason(g) })),
+    el("div", { className: "ov-right" },
+      el("div", { className: "ov-pct", textContent: pct(g.pct) }),
+      leftBadge(g),
+      note ? el("div", { className: "muted small", textContent: note }) : null));
 }
 
 // ---------- Goals ----------
 function renderGoals() {
   const list = D.goals || [];
-  $("goalList").replaceChildren(...(list.length ? list.map(goalCard) : [el("div", { className: "empty",
-    textContent: "No goals yet. Try “Unlock 30 achievements this month”, or “100% a game, then buy a new game as a reward”." })]));
+  $("goalList").replaceChildren(...(list.length ? list.map(goalCard) : [el("div", { className: "empty goals-empty" },
+    el("b", { textContent: "No goals yet" }),
+    el("span", { textContent: "Something to aim for, like “Unlock 30 achievements this month”, or “100% a game, then buy a new game as a reward”." }))]));
 }
 
 function goalCard(goal) {
@@ -1737,38 +1807,66 @@ let finding = false;
 
 listen("suggest-status", ({ payload }) => { if (finding) $("discoverStatus").textContent = payload; });
 
+// The three lists on the Discover tab (group comes from src/suggest.rs).
+const DISCOVER_GROUPS = [
+  ["buy", "Worth buying", "fits your taste · good reviews · cheap games get a small bonus"],
+  ["free", "Free to play", "costs nothing, has achievements and good reviews"],
+  ["owned", "Already yours, never played", "games in your library you haven't started yet"],
+];
+
 function renderDiscover() {
   const items = suggestions?.items || [];
   $("btnFindGames").textContent = suggestions ? "Find new suggestions" : "Find games for me";
   if (!finding) $("discoverStatus").textContent = suggestions ? `Found ${ago(suggestions.created)}.` : "";
-  $("suggestList").replaceChildren(...(suggestions && !items.length
-    ? [el("div", { className: "empty", textContent: "Nothing found this time. Play a few more games and try again." })]
-    : items.map(suggestCard)));
+  if (suggestions && !items.length) {
+    $("suggestList").replaceChildren(el("div", { className: "empty", textContent: "Nothing found this time. Play a few more games and try again." }));
+    return;
+  }
+  $("suggestList").replaceChildren(...DISCOVER_GROUPS.map(([group, title, sub]) => {
+    const list = items.filter(s => (s.group || "buy") === group);
+    if (!list.length) return null;
+    return el("section", { className: "discover-group" },
+      el("div", { className: "section-head" }, el("h2", { textContent: title }), el("span", { className: "muted small", textContent: sub })),
+      el("div", { className: "grid suggest-grid" }, ...list.map(suggestCard)));
+  }).filter(Boolean));
+}
+
+/** "Great match" etc. from how well the tags fit (0-100; real numbers are mostly 30-60). */
+function matchLabel(m) {
+  if (!m) return null;
+  const [text, cls] = m >= 52 ? ["Great match", "great"] : m >= 42 ? ["Good match", "good"] : ["Fits your taste", ""];
+  return el("span", { className: "match " + cls, title: `Tag match with your favourite games: ${m}%`, textContent: text });
 }
 
 function suggestCard(s) {
-  const g = { id: s.appid, img: s.image, name: s.name };
+  const owned = s.group === "owned";
+  const g = byId.get(s.appid) || { id: s.appid, img: s.image, name: s.name };
   const c = cover(g, "cover");
-  if (s.price) c.append(el("span", { className: "pct price", textContent: s.price }));
+  if (s.price) c.append(el("span", { className: "pct price" + (s.group === "free" ? " cheap" : ""), textContent: s.price }));
   const facts = [
-    `${Math.round(s.reviewPercent)}% positive (${num(s.reviewCount)} reviews)`,
+    s.reviewCount ? `${Math.round(s.reviewPercent)}% positive (${num(s.reviewCount)} reviews)` : null,
     `${s.achievements} achievements`,
-  ].join(" · ");
-  return el("div", { className: "gcard suggest" }, c,
+  ].filter(Boolean).join(" · ");
+  const store = el("button", { className: "btn small ghost", textContent: "Store", onclick: e => { e.stopPropagation(); call("open_store_page", { appid: s.appid }).catch(() => { }); } });
+  let action = null;
+  if (owned) {
+    action = el("button", { className: "btn small", textContent: "Open", onclick: e => { e.stopPropagation(); openGame(s.appid); } });
+  } else if (s.group !== "free") {
+    action = el("button", { className: "btn small",
+      title: "Pick one of your games to finish first. When it's 100%, you buy this game.",
+      onclick: () => openGoalDialog({ reward: { appid: s.appid, name: s.name, image: s.image, price: s.price } }) }, uiIcon("gift"), " Make it a reward");
+  }
+  return el("div", { className: "gcard suggest" + (owned ? " clickable" : ""), onclick: owned ? () => openGame(s.appid) : null }, c,
     el("div", { className: "info" },
-      el("div", { className: "name", textContent: s.name, title: s.name }),
+      el("div", { className: "name-row" },
+        el("div", { className: "name", textContent: s.name, title: s.name }),
+        matchLabel(s.matchPercent)),
       el("div", { className: "meta", textContent: facts }),
-      el("div", { className: "meta because" }, "Because you played ",
-        el("b", { textContent: s.becauseName })),
+      s.becauseName ? el("div", { className: "meta because" }, owned ? "Like " : "Because you played ", el("b", { textContent: s.becauseName })) : null,
       s.tags.length ? el("div", { className: "tags" }, ...s.tags.map(t => el("span", { textContent: t }))) : null,
       el("div", { className: "row-between" },
         diffBadge(s.difficulty) || el("span", { className: "muted small", textContent: "Difficulty unknown" }),
-        el("span", {},
-          el("button", { className: "btn small ghost", textContent: "Store", onclick: () => call("open_store_page", { appid: s.appid }).catch(() => { }) }),
-          " ",
-          el("button", { className: "btn small",
-            title: "Pick one of your games to finish first. When it's 100%, you buy this game.",
-            onclick: () => openGoalDialog({ reward: { appid: s.appid, name: s.name, image: s.image, price: s.price } }) }, uiIcon("gift"), " Make it a reward")))));
+        el("span", { className: "card-actions" }, owned ? null : store, action))));
 }
 
 $("btnFindGames").onclick = async () => {
@@ -1800,12 +1898,21 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
 });
 $("profileBtn").onclick = e => {
   e.stopPropagation();
+  $("refreshSplit").classList.remove("open");
   // A click on a menu item closes the menu; a click on the name opens or closes it.
   if (e.target.closest(".menu button")) $("profileBtn").classList.remove("open");
   else $("profileBtn").classList.toggle("open");
 };
-document.addEventListener("click", () => $("profileBtn").classList.remove("open"));
-$("btnFullSync").onclick = () => runSync(true, false);
+document.addEventListener("click", () => {
+  $("profileBtn").classList.remove("open");
+  $("refreshSplit").classList.remove("open");
+});
+$("btnRefreshMore").onclick = e => {
+  e.stopPropagation();
+  $("profileBtn").classList.remove("open");
+  $("refreshSplit").classList.toggle("open");
+};
+$("btnFullSync").onclick = () => { $("refreshSplit").classList.remove("open"); runSync(true, false); };
 $("btnLegal").onclick = () => window.Legal.open("privacy");
 $("btnSignOut").onclick = () => signOutApp(true);
 

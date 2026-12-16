@@ -642,10 +642,17 @@ async fn remove_goal(id: u64) -> Result<Option<Value>, String> {
     .await
 }
 
-/// Suggestions for the window: leaves out games you bought since they were made.
+/// Suggestions for the window: leaves out games you bought since they were made, and
+/// "never played" games you have started playing since.
 fn suggestions_json(data: suggest::Suggestions, library: &Library) -> Value {
-    let items: Vec<&suggest::Suggestion> =
-        data.items.iter().filter(|s| !library.games.iter().any(|g| g.appid == s.appid)).collect();
+    let items: Vec<&suggest::Suggestion> = data
+        .items
+        .iter()
+        .filter(|s| {
+            let mine = library.games.iter().find(|g| g.appid == s.appid);
+            if s.group == "owned" { mine.is_some_and(|g| g.playtime_minutes < 60) } else { mine.is_none() }
+        })
+        .collect();
     json!({ "created": data.created, "items": items })
 }
 

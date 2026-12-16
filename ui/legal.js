@@ -167,7 +167,7 @@
       if (typeof window.signOutApp === "function") await window.signOutApp(false);
       if (done) done(false);
     });
-    $("legalSee").addEventListener("click", seeData);
+    $("legalSee").addEventListener("click", () => seeData());
     $("legalDelete").addEventListener("click", deleteData);
     $("legalGithub").addEventListener("click", () => invoke("open_help_page", { page: "issues" }).catch(() => { }));
   }
@@ -244,8 +244,8 @@
     return `Game ${appid}`;
   }
 
-  async function seeData() {
-    const out = $("legalOut");
+  /** Shows everything the server has about you in `out` (Privacy & terms, or Settings → Your data). */
+  async function seeData(out = $("legalOut")) {
     out.textContent = "Asking the server…";
     try {
       const d = await invoke("my_server_data");
@@ -302,5 +302,5 @@
     }
   }
 
-  window.Legal = { open, gate, afterTerms };
+  window.Legal = { open, gate, afterTerms, showServerData: seeData };
 })();

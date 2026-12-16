@@ -175,6 +175,15 @@
           <div class="muted small" id="setKeyMsg"></div>
         </div>
       </section>
+      <section>
+        <h3>Your data</h3>
+        <p class="muted small set-data-text" id="setDataText"></p>
+        <div class="row">
+          <button class="btn small" id="setDataSee">See what the server stores about me</button>
+          <button class="link" id="setDataLegal">Privacy &amp; terms (also: delete your server data)</button>
+        </div>
+        <div class="legal-out set-data-out small" id="setDataOut"></div>
+      </section>
     </div>
     <div class="set-foot">
       <button class="btn" id="setReset">Reset to default</button>
@@ -341,7 +350,20 @@
       $("setKeyRemove").hidden = !(s.ownKey && s.server);
       $("setServerRow").hidden = !(s.serverAvailable && !s.server && s.hasProfile);
       $("setKey").placeholder = s.ownKey ? "Paste a new key to replace yours" : "Your own Steam API key (optional)";
+      // "Your data": what the Completionist server keeps (only for players who use it).
+      $("setDataOut").textContent = "";
+      $("setDataSee").hidden = !s.server;
+      $("setDataText").textContent = s.server
+        ? "The Completionist server keeps only: your SteamID, your Steam name, a link to your Steam picture, when you first and last used the app, the game times you typed in, and how many Steam requests the app made for you per day. Your games, achievements, goals and settings stay on this computer."
+        : "You don't use the Completionist server, so it stores nothing about you. Everything stays on this computer.";
     } catch { }
+  }
+
+  async function onSeeData() {
+    if (!window.Legal || !window.Legal.showServerData) return;
+    $("setDataSee").disabled = true;
+    await window.Legal.showServerData($("setDataOut"));
+    $("setDataSee").disabled = false;
   }
 
   function setKeyMsg(text, error = false) {
@@ -461,6 +483,8 @@
     $("setKey").addEventListener("keydown", e => { if (e.key === "Enter") onSaveKey(); });
     $("setKeyRemove").addEventListener("click", onRemoveKey);
     $("setServerConnect").addEventListener("click", onConnectServer);
+    $("setDataSee").addEventListener("click", onSeeData);
+    $("setDataLegal").addEventListener("click", () => { dlg.close(); if (window.Legal) window.Legal.open("privacy"); });
     $("setKeyPage").addEventListener("click", () => tauri && tauri.core.invoke("open_key_page").catch(() => { }));
     $("setReset").addEventListener("click", () => {
       try { localStorage.removeItem(IMG_KEY); } catch { }

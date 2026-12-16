@@ -107,7 +107,13 @@
     <button class="btn small update-pill" id="updatePill" hidden></button>
     <span class="sync-info muted small" id="syncInfo"></span>
     <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
-    <button class="btn ghost" id="btnRefresh" title="Load new achievements from Steam">↻ Refresh</button>
+    <div class="refresh-split" id="refreshSplit">
+      <button class="btn refresh-main" id="btnRefresh" title="Load new achievements from Steam"><span data-icon="refresh"></span><span id="refreshLabel">Refresh</span></button>
+      <button class="btn refresh-more" id="btnRefreshMore" title="More ways to reload" aria-label="More ways to reload" aria-haspopup="menu">▾</button>
+      <div class="menu refresh-menu" id="refreshMenu" role="menu">
+        <button id="btnFullSync" role="menuitem"><b>Reload all games</b><span class="muted small">Asks Steam for every game again. Slower: use it when something looks wrong.</span></button>
+      </div>
+    </div>
     <div class="profile" id="profileBtn" tabindex="0">
       <img id="avatar" alt="">
       <span id="persona"></span>
@@ -118,7 +124,6 @@
         <button id="btnWhatsNew">What's new</button>
         <button id="btnSettingsMenu">Settings</button>
         <button id="btnLegal"><span data-icon="lock"></span> Privacy &amp; terms</button>
-        <button id="btnFullSync">Reload all games</button>
         <button id="btnSignOut">Sign out</button>
       </div>
     </div>
@@ -127,24 +132,36 @@
   <main>
     <!-- OVERVIEW -->
     <section id="tab-overview" class="tab">
-      <div class="cards" id="cards"></div>
-      <div class="section-head goals-head">
-        <h2>Goals</h2>
-        <span class="muted">Something to aim for. Add a new game as a reward!</span>
-        <span class="spacer"></span>
-        <button class="btn small" id="btnAddGoal">+ Add goal</button>
+      <div class="panel ov-hero" id="ovHero"></div>
+      <div class="ov-grid">
+        <div class="ov-main">
+          <div id="continueBox">
+            <div class="section-head">
+              <h2>Keep going</h2>
+              <span class="muted">Unfinished games you played lately</span>
+            </div>
+            <div class="panel flush ov-list" id="continueList"></div>
+          </div>
+          <div class="section-head">
+            <h2>Play next</h2>
+            <span class="muted">Closest to 100%: few achievements left, and not rare ones</span>
+          </div>
+          <div class="panel flush ov-list" id="nextList"></div>
+        </div>
+        <aside class="ov-side">
+          <div class="section-head goals-head">
+            <h2>Goals</h2>
+            <span class="spacer"></span>
+            <button class="btn small" id="btnAddGoal">+ Add goal</button>
+          </div>
+          <div class="goals" id="goalList"></div>
+          <div class="section-head"><h2>Games by completion</h2><span class="muted small" id="distNote"></span></div>
+          <div class="panel ov-dist">
+            <div class="dist" id="dist"></div>
+            <div class="legend" id="legend"></div>
+          </div>
+        </aside>
       </div>
-      <div class="goals" id="goalList"></div>
-      <div class="panel" style="margin-top:24px">
-        <div class="panel-head"><h2>Games by completion</h2><span class="muted small" id="distNote"></span></div>
-        <div class="dist" id="dist"></div>
-        <div class="legend" id="legend"></div>
-      </div>
-      <div class="section-head">
-        <h2>Play next</h2>
-        <span class="muted">Unfinished games that look easiest to finish</span>
-      </div>
-      <div class="grid" id="nextList"></div>
       <p class="notice" id="syncNotice" hidden></p>
     </section>
 
@@ -316,15 +333,26 @@
 
     <!-- DISCOVER -->
     <section id="tab-discover" class="tab hidden">
-      <div class="panel intro">
-        <h2>Games you might like</h2>
-        <p class="muted">Games that look like the ones you play most, with achievements, good reviews and not too hard to 100%. Tip: finish one of your own games first and make the new game your reward.</p>
-        <div class="row">
-          <button class="btn primary" id="btnFindGames">Find games for me</button>
-          <span class="muted small discover-status" id="discoverStatus"></span>
+      <div class="panel intro discover-intro">
+        <div>
+          <h2>Games you might like</h2>
+          <p class="muted">Games to buy, free games, and games you already own but never played. All with achievements and good reviews, picked for <b>your</b> taste. Tip: finish one of your own games first and make a new game your reward.</p>
+          <div class="row">
+            <button class="btn primary" id="btnFindGames">Find games for me</button>
+            <span class="muted small discover-status" id="discoverStatus"></span>
+          </div>
         </div>
+        <details class="how-picked">
+          <summary>How are these picked?</summary>
+          <ol>
+            <li>Your taste: the Steam tags of the games you play most and finished most. Games you played lately count a bit more.</li>
+            <li>The Steam store is searched for each of your favourite tags, and for pairs of them (like “Roguelike + Deckbuilding”), so the results fit you, not everybody.</li>
+            <li>Only games with achievements and good reviews stay. They are ranked by how well they fit, their reviews and how easy 100% is. Very famous games count a little less.</li>
+            <li>The list is mixed so it isn't five copies of the same game. “Find new suggestions” moves games you already saw down.</li>
+          </ol>
+        </details>
       </div>
-      <div class="grid suggest-grid" id="suggestList"></div>
+      <div id="suggestList"></div>
     </section>
   </main>
 </div>
