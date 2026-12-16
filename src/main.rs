@@ -7,7 +7,7 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
-use steam_tracker::steam::Steam;
+use steam_tracker::steam::{Steam, looks_like_profile};
 use steam_tracker::release::{self, Feedback, Role, TesterList};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
 use steam_tracker::sync::{self, SyncEvent};
@@ -754,13 +754,14 @@ async fn load_profile(app: AppHandle, steam_id: String) -> Result<Value, String>
     .await
 }
 
-/// Finds a Steam account from a profile link, custom name or SteamID64.
+/// Finds a Steam account from a profile link or a SteamID64 (17 numbers).
+/// Friends are found by name in the app itself (the search drop-down).
 #[tauri::command]
 async fn find_profile(text: String) -> Result<String, String> {
     background(move || {
         let text = text.trim();
-        if text.is_empty() {
-            return Err("Type a Steam profile link, a custom profile name or a SteamID.".into());
+        if !looks_like_profile(text) {
+            return Err("Paste a Steam profile link (steamcommunity.com/id/... or /profiles/...) or a SteamID (17 numbers).".into());
         }
         let (steam, _) = steam_and_library()?;
         steam.resolve_steam_id(text).map_err(|_| format!("Steam could not find a profile called “{text}”."))
@@ -808,6 +809,7 @@ async fn friends_for_game(appid: u32) -> Result<Value, String> {
                     "steamId": f.steam_id,
                     "name": f.name,
                     "avatar": f.avatar,
+                    "minutes": f.minutes_in(appid),
                     "unlocked": p.map(|p| p.unlocked),
                     "total": p.map(|p| p.total),
                 })

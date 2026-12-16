@@ -98,8 +98,10 @@
     </nav>
     <form class="player-search" id="playerSearchForm" autocomplete="off">
       <span data-icon="search"></span>
-      <input type="search" id="playerSearch" placeholder="Find a Steam profile" spellcheck="false"
-        title="Paste a Steam profile link, a custom profile name or a SteamID, then press Enter">
+      <input type="search" id="playerSearch" placeholder="Steam profile link or SteamID" spellcheck="false"
+        role="combobox" aria-expanded="false" aria-controls="playerDrop" aria-autocomplete="list"
+        title="Pick a friend from the list, or paste a Steam profile link or SteamID (17 numbers) and press Enter">
+      <div class="search-drop" id="playerDrop" role="listbox" hidden></div>
     </form>
     <div class="spacer"></div>
     <button class="btn small update-pill" id="updatePill" hidden></button>
@@ -250,17 +252,21 @@
         <div class="friend-grid" id="friendGrid"></div>
         <div class="together" id="togetherBox" hidden>
           <aside class="panel friend-pick">
-            <div class="pick-info">
-              <span class="muted small" id="pickInfo"></span>
-              <button class="link small" id="pickClear" hidden>Clear</button>
+            <div class="fpick-head">
+              <div>
+                <h3>Pick your friends</h3>
+                <span class="muted small" id="pickInfo"></span>
+              </div>
+              <button class="link small" id="pickClear" hidden>Clear all</button>
             </div>
-            <div class="pick-list" id="friendList"></div>
+            <div class="fpick-list" id="friendList"></div>
           </aside>
           <div class="together-main">
-            <div class="panel intro" id="togetherIntro">
+            <div class="panel intro together-intro" id="togetherIntro">
+              <span class="intro-icon" data-icon="users"></span>
               <h3>Who do you want to play with?</h3>
-              <p class="muted">Tick the box next to one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
-              <p class="muted small">Click a friend's name to open their profile.</p>
+              <p class="muted">Click one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
+              <p class="muted small">The small person button on the right of a friend opens their profile.</p>
             </div>
             <div id="togetherView" hidden>
               <div class="together-head">

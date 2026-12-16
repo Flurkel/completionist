@@ -366,6 +366,8 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(3px); }
 }
 .dlg-close:hover { background: var(--hover-bg); }
 .dlg-body { padding: 0 26px 26px; overflow-y: auto; margin-top: -40px; position: relative; z-index: 1; }
+/* Scrolled down: fade the text out at the top, so it doesn't run over the game picture. */
+.dlg-body.scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 56px); mask-image: linear-gradient(to bottom, transparent 0, #000 56px); }
 .dlg-body h2 { font-size: 22px; }
 .dlg-stats { display: flex; gap: 22px; flex-wrap: wrap; color: var(--muted); margin: 6px 0 12px; }
 .dlg-stats b { color: var(--text); }

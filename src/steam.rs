@@ -45,6 +45,21 @@ pub struct OwnedGame {
     pub img_icon_url: String,
 }
 
+/// True for a SteamID64 (17 numbers) or a Steam profile link
+/// (steamcommunity.com/id/<name> or steamcommunity.com/profiles/<id>).
+/// The top-bar search only accepts these; friends are found by name in the app.
+pub fn looks_like_profile(text: &str) -> bool {
+    let t = text.trim().trim_end_matches('/');
+    if t.len() == 17 && t.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    let lower = t.to_ascii_lowercase();
+    let Some(pos) = lower.find("steamcommunity.com/") else { return false };
+    let rest = &lower[pos + "steamcommunity.com/".len()..];
+    let mut parts = rest.split('/');
+    matches!((parts.next(), parts.next()), (Some("id" | "profiles"), Some(name)) if !name.is_empty())
+}
+
 /// The small (32 px) icon of a game, from the hash GetOwnedGames gives.
 pub fn game_icon_url(appid: u32, hash: &str) -> String {
     if hash.is_empty() {
@@ -165,7 +180,11 @@ impl Steam {
     /// Turns a custom profile name, a profile URL, or a SteamID64 into a SteamID64.
     pub fn resolve_steam_id(&self, profile: &str) -> Result<String, String> {
         let mut name = profile.trim().trim_end_matches('/');
-        if let Some(pos) = name.rfind('/') {
+        // A link: the part right after /id/ or /profiles/ (links can go on, like .../games).
+        let lower = name.to_ascii_lowercase();
+        if let Some(pos) = ["/id/", "/profiles/"].iter().find_map(|k| lower.find(k).map(|p| p + k.len())) {
+            name = name[pos..].split(['/', '?', '#']).next().unwrap_or("");
+        } else if let Some(pos) = name.rfind('/') {
             name = &name[pos + 1..];
         }
         if name.len() == 17 && name.chars().all(|c| c.is_ascii_digit()) {
@@ -683,3 +702,20 @@ Fix: open https://steamcommunity.com/my/edit/settings and set 'Friends List' to 
 pub const PRIVATE_HELP: &str = "Steam did not return your games. Your profile or game details are probably private.
 Fix: open https://steamcommunity.com/my/edit/settings and set both
 'My profile' and 'Game details' to Public. Then try again.";
+
+#[cfg(test)]
+mod tests {
+    use super::looks_like_profile;
+
+    #[test]
+    fn profile_links_and_ids() {
+        assert!(looks_like_profile("76561199045347775"));
+        assert!(looks_like_profile(" https://steamcommunity.com/id/flurkel/ "));
+        assert!(looks_like_profile("steamcommunity.com/profiles/76561199045347775"));
+        assert!(looks_like_profile("https://steamcommunity.com/id/someone/games/?tab=all"));
+        assert!(!looks_like_profile("flurkel"));
+        assert!(!looks_like_profile("7656119904534777"));
+        assert!(!looks_like_profile("https://steamcommunity.com/"));
+        assert!(!looks_like_profile("https://store.steampowered.com/app/10"));
+    }
+}

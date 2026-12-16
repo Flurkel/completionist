@@ -69,6 +69,11 @@ impl Friend {
     pub fn owns(&self, appid: u32) -> bool {
         self.games.iter().any(|(id, _)| *id == appid)
     }
+
+    /// Minutes they played this game (0 when they don't own it).
+    pub fn minutes_in(&self, appid: u32) -> u64 {
+        self.games.iter().find(|(id, _)| *id == appid).map_or(0, |(_, m)| *m)
+    }
 }
 
 pub fn load() -> Result<FriendsData, String> {
@@ -185,7 +190,7 @@ fn load_progress(steam: &Steam, data: &mut FriendsData, pairs: Vec<(usize, u32)>
     );
 }
 
-/// Your friends who own this game, with their achievement progress.
+/// Your friends who own this game, with their achievement progress. Most played first.
 pub fn for_game(steam: &Steam, my_id: &str, appid: u32) -> Result<Vec<(Friend, Option<FriendProgress>)>, String> {
     let mut data = load()?;
     if data.owner != my_id || data.friends.is_empty() {
@@ -206,7 +211,7 @@ pub fn for_game(steam: &Steam, my_id: &str, appid: u32) -> Result<Vec<(Friend, O
         .collect();
     list.sort_by(|a, b| {
         let pct = |p: &Option<FriendProgress>| p.map(|p| p.unlocked as f64 / p.total.max(1) as f64).unwrap_or(-1.0);
-        pct(&b.1).total_cmp(&pct(&a.1))
+        b.0.minutes_in(appid).cmp(&a.0.minutes_in(appid)).then(pct(&b.1).total_cmp(&pct(&a.1)))
     });
     Ok(list)
 }

@@ -732,6 +732,10 @@ $("filter").onchange = renderGames;
 
 // ---------- Game details ----------
 let openGameId = null;
+// What is folded open in the game window. Kept while the same game redraws, reset for a new game.
+const gameUi = { allTodo: false, allFriends: false, editTime: false, impossible: false, unlocked: false };
+const TODO_SHOWN = 8;     // easiest missing achievements shown before "Show all"
+const FRIENDS_SHOWN = 3;  // friends shown before "Show all"
 
 async function openGame(id) {
   let g;
@@ -739,73 +743,69 @@ async function openGame(id) {
   renderGame(g, true);
 }
 
+/** "Show all 42" / "Show less" button for a folded list. */
+function moreButton(total, open, onToggle, what = "") {
+  return el("button", { className: "more-btn", type: "button", onclick: onToggle },
+    open ? "Show less" : `Show all ${num(total)}${what ? " " + what : ""}`,
+    el("span", { className: "caret" + (open ? " up" : ""), textContent: "▾" }));
+}
+
+/** A folding section with a title row (like "Unlocked (12)"). Remembers if it is open in `gameUi[key]`. */
+function foldSection(key, title, note, rows) {
+  const det = el("details", { className: "fold", open: gameUi[key] },
+    el("summary", {}, el("span", { className: "fold-title", textContent: title }), note ? el("span", { className: "muted small", textContent: note }) : null));
+  det.addEventListener("toggle", () => { gameUi[key] = det.open; });
+  det.append(...rows);
+  return det;
+}
+
 /** Fills the game details window. `fresh` = a new game was opened (scroll to the top). */
 function renderGame(g, fresh) {
   const keepScroll = fresh ? 0 : $("dlgBody").scrollTop;
+  if (fresh) Object.assign(gameUi, { allTodo: false, allFriends: false, editTime: false, impossible: false, unlocked: false });
   openGameId = g.id;
   $("dlgBanner").style.backgroundImage = `url(${JSON.stringify(gameImg(g))})`;
   const pctNow = g.total ? g.unlocked / g.total : 0;
+  const todo = g.locked ? g.locked.filter(a => !a.impossible) : [];
+  const impossible = g.locked ? g.locked.filter(a => a.impossible) : [];
+  if (fresh && g.loaded && !todo.length) gameUi.unlocked = true; // 100%: show what you got
 
-  // Your own time only (the players' / IGDB numbers are shown in the box above it).
-  const own = g.times ? g.times.mine : g.length;
-  const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: own ?? "" });
-  const saveLength = async () => {
-    const h = parseFloat(input.value || "0");
-    if (!(h >= 0)) return;
-    try {
-      setData(await call("set_length", { appid: g.id, hours: h }));
-      toast(h ? `Saved: ${g.name} takes ${h} h to 100%.` : "Length removed.", "ok");
-      openGame(g.id);
-    } catch { }
-  };
-  input.addEventListener("keydown", e => { if (e.key === "Enter") saveLength(); });
-
+  const stat = (label, value) => el("span", {}, label + " ", el("b", { textContent: value }));
   const body = [
     el("h2", { textContent: g.name }),
     el("div", { className: "dlg-stats" },
-      el("span", {}, "Playtime ", el("b", { textContent: hours(g.minutes) })),
-      g.total ? el("span", {}, "Achievements ", el("b", { textContent: `${g.unlocked} / ${g.total}  (${pct(pctNow)})` })) : null,
-      g.left != null ? el("span", {}, "Time left ", el("b", { textContent: "~" + fmtH(g.left) })) : null,
-      el("span", {}, "Last played ", el("b", { textContent: dateStr(g.lastPlayed) }))),
+      stat("Playtime", hours(g.minutes)),
+      g.total ? stat("Achievements", `${g.unlocked} / ${g.total}  (${pct(pctNow)})`) : null,
+      g.left != null ? stat("Time left", "~" + fmtH(g.left)) : null,
+      stat("Last played", dateStr(g.lastPlayed))),
     g.total ? bar(pctNow, g.unlocked === g.total ? "gold big" : "big") : null,
-    difficultyBox(g),
-    lengthBox(g),
-    el("div", { className: "dlg-actions" },
-      el("span", { className: "muted", textContent: g.times && g.times.server ? "Your hours to 100%:" : "Hours to 100%:" }), input,
-      el("button", { className: "btn small", textContent: "Save", onclick: saveLength }),
-      el("button", { className: "link", textContent: "Look up", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
-      el("span", { className: "sep" }),
-      el("button", { className: "btn small", textContent: "Store page", onclick: () => call("open_store_page", { appid: g.id }).catch(() => { }) }),
-      g.total ? el("button", { className: "btn small", textContent: "Achievement guides", onclick: () => call("open_guides_page", { appid: g.id }).catch(() => { }) }) : null),
+    el("div", { className: "dlg-tiles" }, difficultyTile(g), timeTile(g)),
+    gameUi.editTime ? timeEditor(g) : null,
     el("div", { className: "dlg-actions" }, ...gameButtons(g)),
   ];
 
-  const todo = g.locked ? g.locked.filter(a => !a.impossible) : [];
-  const impossible = g.locked ? g.locked.filter(a => a.impossible) : [];
   if (!g.loaded) {
     body.push(el("p", { className: "muted", textContent: "Achievements are not loaded yet. Click Refresh to try again." }));
   } else if (!g.locked.length && !g.unlockedList.length) {
     body.push(el("p", { className: "muted", textContent: "This game has no achievements." }));
   } else {
-    body.push(el("div", { className: "friends-box", id: "dlgFriends", hidden: true }));
+    body.push(el("div", { className: "dlg-friends", id: "dlgFriends", hidden: true }));
     if (todo.length) {
+      const shown = gameUi.allTodo ? todo : todo.slice(0, TODO_SHOWN);
       body.push(el("div", { className: "ach-head" }, el("h3", { textContent: `Still to do (${todo.length})` }),
-        el("span", { className: "muted small", textContent: "easiest first · % = players who have it · the play and search buttons find a guide" })));
-      body.push(...todo.map(a => achRow(a, g)));
+        el("span", { className: "muted small", textContent: "easiest first · % = players who have it" })));
+      body.push(el("div", { className: "ach-list" }, ...shown.map(a => achRow(a, g))));
+      if (todo.length > TODO_SHOWN) body.push(moreButton(todo.length, gameUi.allTodo, () => {
+        gameUi.allTodo = !gameUi.allTodo;
+        renderGame(g, false);
+      }, "achievements"));
     } else {
       body.push(el("p", { className: "done", style: "margin-top:20px", textContent: "★ You have every achievement in this game!" }));
     }
-    if (impossible.length) {
-      body.push(el("div", { className: "ach-head" }, el("h3", { textContent: `Marked impossible (${impossible.length})` }),
-        el("span", { className: "muted small", textContent: "not counted for 100%" })));
-      body.push(...impossible.map(a => achRow(a, g)));
-    }
-    if (g.unlockedList.length) {
-      const det = el("details", {}, el("summary", { textContent: `Unlocked (${g.unlockedList.length})` }));
-      det.append(...g.unlockedList.map(a => achRow(a, g)));
-      if (!todo.length) det.open = true;
-      body.push(det);
-    }
+    if (impossible.length) body.push(foldSection("impossible", `Marked impossible (${impossible.length})`, "not counted for 100%",
+      impossible.map(a => achRow(a, g))));
+    if (g.unlockedList.length) body.push(foldSection("unlocked", `Unlocked (${g.unlockedList.length})`, "newest first",
+      g.unlockedList.map(a => achRow(a, g))));
   }
   $("dlgBody").replaceChildren(...body.filter(Boolean));
   $("dlgBody").scrollTop = keepScroll;
@@ -815,13 +815,17 @@ function renderGame(g, fresh) {
   else if (fresh && g.total) loadGameFriends(g.id);
 }
 
-/** "Make this a goal" and "Hide game" buttons. */
+/** Store page, guides, goal and hide: one row of buttons. */
 function gameButtons(g) {
-  const out = [];
+  const out = [
+    el("button", { className: "btn small", textContent: "Store page", onclick: () => call("open_store_page", { appid: g.id }).catch(() => { }) }),
+  ];
+  if (g.total) out.push(el("button", { className: "btn small", textContent: "Achievement guides",
+    onclick: () => call("open_guides_page", { appid: g.id }).catch(() => { }) }));
   if (g.total && g.unlocked < g.total) {
     const goal = (D?.goals || []).find(x => x.type === "finishGame" && x.appid === g.id);
     out.push(goal
-      ? el("span", { className: "muted small", textContent: "✓ This game is one of your goals" + (goal.reward ? ` (reward: ${goal.reward.name})` : "") })
+      ? el("span", { className: "muted small", textContent: "✓ One of your goals" + (goal.reward ? ` (reward: ${goal.reward.name})` : "") })
       : el("button", { className: "btn small", textContent: "★ Make 100% a goal", onclick: () => openGoalDialog({ appid: g.id }) }));
   }
   out.push(el("span", { className: "sep" }));
@@ -849,36 +853,87 @@ async function loadGameFriends(appid) {
   fillGameFriends();
 }
 
+/** The friends who played this game most (3), the rest behind "Show all". */
 function fillGameFriends() {
   const box = $("dlgFriends");
   const list = gameFriends.friends;
   if (!box || !list.length) return;
   box.hidden = false;
+  const shown = gameUi.allFriends ? list : list.slice(0, FRIENDS_SHOWN);
   box.replaceChildren(
-    el("div", { className: "muted small", textContent: `Friends who own this game (${list.length})` }),
-    el("div", { className: "chips" }, ...list.slice(0, 24).map(f => {
+    el("div", { className: "ach-head" }, el("h3", { textContent: `Friends who own it (${list.length})` }),
+      el("span", { className: "muted small", textContent: "most played first · click to open their profile" })),
+    el("div", { className: "gf-list" }, ...shown.map(f => {
       const done = f.total ? f.unlocked / f.total : null;
-      return el("span", { className: "chip" + (done === 1 ? " gold" : ""), title: f.name },
+      return el("div", { className: "gf-row", title: `Open ${f.name}'s profile`, onclick: () => openProfile(f.steamId) },
         el("img", { src: f.avatar || "logo.png", alt: "" }),
-        f.name,
-        el("b", { textContent: done == null ? "–" : pct(done) }));
-    })));
+        el("span", { className: "name", textContent: f.name }),
+        el("span", { className: "muted small gf-hours", textContent: hoursText(f.minutes || 0) }),
+        done == null ? el("span", { className: "muted small gf-pct", textContent: "private" })
+          : el("span", { className: "gf-pct" }, bar(done, done === 1 ? "gold" : "them"), el("b", { textContent: pct(done) })));
+    })),
+    list.length > FRIENDS_SHOWN ? moreButton(list.length, gameUi.allFriends, () => {
+      gameUi.allFriends = !gameUi.allFriends;
+      fillGameFriends();
+    }, "friends") : null);
 }
 
-/** "How hard is 100%?" block in the game details window. */
-function difficultyBox(g) {
+/** "Difficulty to 100%" tile in the game window: the badge and one short line why. */
+function difficultyTile(g) {
   if (g.difficulty == null) return null;
-  const parts = [];
-  if (g.rarest != null) parts.push(`The rarest achievement is owned by ${g.rarest < 0.1 ? "less than 0.1" : g.rarest.toFixed(1)}% of players.`);
-  if (g.total >= 100) parts.push(`${g.total} achievements is a long grind.`);
-  if (g.difficultyLeft != null && g.unlocked > 0) {
-    const { label } = diffLevel(g.difficultyLeft);
-    parts.push(`What you still need: ${g.difficultyLeft.toFixed(1)} (${label}).`);
-  }
-  return el("div", { className: "diff-box" },
-    el("span", { className: "muted", textContent: "Difficulty to 100%" }),
+  let why = "";
+  if (g.rarest != null) why = `Rarest achievement: ${g.rarest < 0.1 ? "under 0.1" : g.rarest.toFixed(1)}% of players have it.`;
+  if (g.total >= 100) why += ` ${g.total} achievements: a long grind.`;
+  const left = g.difficultyLeft != null && g.unlocked > 0 && g.unlocked < g.total
+    ? el("div", { className: "tile-sub" }, "What you still need: ", diffBadge(g.difficultyLeft, { short: true }))
+    : null;
+  return el("div", { className: "tile diff-tile" },
+    el("div", { className: "tile-label", textContent: "Difficulty to 100%" }),
     diffBadge(g.difficulty),
-    el("span", { className: "why", textContent: parts.join(" ") }));
+    left,
+    why ? el("div", { className: "tile-why", textContent: why.trim() }) : null);
+}
+
+/** "Time to 100%" tile: the hours your plan uses and where they come from. "Change" opens the editor. */
+function timeTile(g) {
+  const t = g.times || {};
+  let source = "Nobody has a time for this game yet";
+  if (g.length != null) {
+    source = t.mine != null || !g.lengthSource ? "your own time"
+      : g.lengthSource === "igdb" ? "from IGDB.com"
+      : `middle of ${g.lengthCount} player${g.lengthCount === 1 ? "" : "s"}`;
+  }
+  return el("div", { className: "tile time-tile" },
+    el("div", { className: "tile-label" }, uiIcon("clock"), " Time to 100%"),
+    el("div", { className: "tile-big", textContent: g.length != null ? fmtH(g.length) : "Unknown" }),
+    el("div", { className: "tile-why", textContent: source }),
+    el("button", { className: "link small tile-link", type: "button",
+      textContent: gameUi.editTime ? "Close" : g.length != null ? "Details or change" : "Add your time",
+      onclick: () => { gameUi.editTime = !gameUi.editTime; renderGame(g, false); } }));
+}
+
+/** Opened from the time tile: other players' and IGDB times, and your own hours. */
+function timeEditor(g) {
+  const own = g.times ? g.times.mine : g.length;
+  const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: own ?? "" });
+  const saveLength = async () => {
+    const h = parseFloat(input.value || "0");
+    if (!(h >= 0)) return;
+    try {
+      setData(await call("set_length", { appid: g.id, hours: h }));
+      toast(h ? `Saved: ${g.name} takes ${h} h to 100%.` : "Length removed.", "ok");
+      gameUi.editTime = false;
+      openGame(g.id);
+    } catch { }
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") saveLength(); });
+  setTimeout(() => input.isConnected && input.focus(), 0);
+  return el("div", { className: "time-edit" },
+    lengthBox(g),
+    el("div", { className: "dlg-actions" },
+      el("span", { className: "muted", textContent: g.times && g.times.server ? "Your hours to 100%:" : "Hours to 100%:" }), input,
+      el("button", { className: "btn small primary", textContent: "Save", onclick: saveLength }),
+      el("button", { className: "link", textContent: "Look up on HowLongToBeat", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) })));
 }
 
 function achRow(a, g) {
@@ -923,6 +978,7 @@ function achRow(a, g) {
     right);
 }
 $("dlgClose").onclick = () => $("gameDialog").close();
+$("dlgBody").addEventListener("scroll", () => $("dlgBody").classList.toggle("scrolled", $("dlgBody").scrollTop > 8), { passive: true });
 window.closeOnBackdropClick($("gameDialog")); // from settings.js
 
 // ---------- Friends ----------
@@ -1019,9 +1075,9 @@ function friendCard(f) {
 
 $("friendSearch").addEventListener("input", () => friendsData && (togetherOn ? renderPickList() : renderFriendGrid()));
 $("friendSearch").addEventListener("keydown", e => {
-  // Enter: open the first friend that matches (in Play together: tick them).
+  // Enter: open the first friend that matches (in Play together: add them to the group).
   if (e.key !== "Enter") return;
-  if (togetherOn) $("friendList").querySelector(".pick:not(.private):not(.on) .check")?.click();
+  if (togetherOn) $("friendList").querySelector(".fpick:not(.private):not(.on)")?.click();
   else $("friendGrid").querySelector(".friend-card")?.click();
 });
 $("friendSort").onchange = () => friendsData && (togetherOn ? renderPickList() : renderFriendGrid());
@@ -1057,6 +1113,17 @@ function hideHover() {
   $("hoverCard").hidden = true;
 }
 
+/** What a click on the thing under the mouse does (null = nothing to say). */
+function hoverHint(t, f) {
+  let text = null;
+  if (t.classList.contains("fpick")) {
+    text = f.private ? null : picked.includes(f.steamId) ? "Click to remove from the group" : "Click to add to the group";
+  } else if (t.classList.contains("friend-card")) {
+    text = "Click to open the profile";
+  }
+  return text ? el("div", { className: "muted small hc-hint", textContent: text }) : null;
+}
+
 function showHover(t) {
   const f = friendById(t.dataset.friend);
   if (!f || !t.isConnected) return;
@@ -1080,7 +1147,7 @@ function showHover(t) {
       el("div", { className: "muted small", textContent: "Most played" }),
       ...f.top.slice(0, 3).map(g => el("div", { className: "hc-game" },
         el("span", { textContent: g.name }), el("span", { className: "muted", textContent: hoursText(g.minutes) })))) : null,
-    el("div", { className: "muted small hc-hint", textContent: "Click to open the profile" }),
+    hoverHint(t, f),
   ].filter(Boolean));
   box.hidden = false;
   // Next to the friend: on the right if it fits, else on the left; inside the window.
@@ -1111,30 +1178,35 @@ const personAvatar = id => (id === D.steamId ? D.avatar : friendById(id)?.avatar
 function renderPickList() {
   const list = shownFriends();
   $("pickInfo").textContent = picked.length
-    ? `${picked.length} friend${picked.length === 1 ? "" : "s"} picked`
-    : "Tick the friends to play with";
+    ? `${picked.length} in your group · click again to remove`
+    : "Click a friend to add them to your group";
   $("pickClear").hidden = !picked.length;
   $("friendList").replaceChildren(...(list.length ? list.map(pickRow)
-    : [el("div", { className: "muted small pick-empty", textContent: noFriendsText() })]));
+    : [el("div", { className: "muted small fpick-empty", textContent: noFriendsText() })]));
 }
 
-/** A friend in the Play together list: the box picks them, the rest opens their profile. */
+/** A friend in the Play together list: click anywhere on the row to add or remove them.
+ *  The small button on the right opens their profile. */
 function pickRow(f) {
   const on = picked.includes(f.steamId);
+  const toggle = () => { if (!f.private) togglePick(f.steamId); };
   return el("div", {
-    className: "pick" + (on ? " on" : "") + (f.private ? " private" : ""), "data-friend": f.steamId,
-    onclick: () => openProfile(f.steamId),
+    className: "fpick" + (on ? " on" : "") + (f.private ? " private" : ""), "data-friend": f.steamId,
+    role: "checkbox", "aria-checked": String(on), "aria-disabled": f.private ? "true" : null, tabIndex: f.private ? -1 : 0,
+    title: f.private ? `${f.name}'s game details are private, so their games can't be seen.` : "",
+    onclick: toggle,
+    onkeydown: e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); } },
   },
-    el("button", {
-      className: "check", type: "button", textContent: on ? "✓" : "", disabled: f.private,
-      title: f.private ? `${f.name}'s game details are private, so we can't see their games.` : on ? "Remove from the group" : "Add to the group",
-      "aria-label": `${on ? "Remove" : "Add"} ${f.name}`,
-      onclick: e => { e.stopPropagation(); if (!f.private) togglePick(f.steamId); },
-    }),
+    el("span", { className: "check", textContent: on ? "✓" : "" }),
     avatarWithDot(f),
     el("div", { className: "info" },
       el("div", { className: "name", textContent: f.name }),
-      el("div", { className: "meta", textContent: f.private ? "Game details are private" : statusText(f) })));
+      el("div", { className: "status " + statusClass(f), textContent: statusText(f) }),
+      el("div", { className: "meta", textContent: f.private ? "Game details are private" : `${num(f.games)} games · ${hoursText(f.minutes)}` })),
+    el("button", {
+      className: "icon-btn profile-btn", type: "button", title: `Open ${f.name}'s profile`, "aria-label": `Open ${f.name}'s profile`,
+      onclick: e => { e.stopPropagation(); openProfile(f.steamId); },
+    }, uiIcon("user")));
 }
 
 function togglePick(id) {
@@ -1542,21 +1614,121 @@ $("profileBack").onclick = () => goTab(profileFrom || "overview");
 $("profileReload").onclick = () => profileId && loadProfile(profileId);
 $("btnMyProfile").onclick = () => openProfile(D.steamId);
 
-// The search box in the top bar: a friend's name, a profile link, a custom name or a SteamID.
-$("playerSearchForm").onsubmit = async e => {
-  e.preventDefault();
-  const input = $("playerSearch"), text = input.value.trim();
-  if (!text) return;
-  const friend = friendsData?.friends.find(f => f.name.toLowerCase() === text.toLowerCase());
-  if (friend) { input.value = ""; input.blur(); openProfile(friend.steamId); return; }
+// ---------- Search box in the top bar ----------
+// Click it: your friends drop down (type to filter them by name). Anyone else: paste their
+// Steam profile link or SteamID. Same check as steam::looks_like_profile in Rust.
+function looksLikeProfile(text) {
+  const t = text.trim().replace(/\/+$/, "");
+  return /^\d{17}$/.test(t) || /steamcommunity\.com\/(id|profiles)\/[^/?#\s]+/i.test(t);
+}
+
+const searchDrop = { items: [], active: -1 }; // the rows in the drop-down you can pick, and the one under the keys
+
+function renderSearchDrop() {
+  const input = $("playerSearch"), drop = $("playerDrop");
+  const text = input.value.trim(), q = text.toLowerCase();
+  const isLink = looksLikeProfile(text);
+  searchDrop.items = [];
+  const parts = [];
+  const option = (node, run) => {
+    const i = searchDrop.items.length;
+    searchDrop.items.push({ node, run });
+    node.setAttribute("role", "option");
+    node.addEventListener("mousemove", () => setSearchActive(i));
+    node.addEventListener("click", run);
+    return node;
+  };
+
+  if (isLink) {
+    parts.push(option(el("div", { className: "sd-row sd-link" },
+      el("span", { className: "sd-ic" }, uiIcon("user")),
+      el("div", { className: "info" },
+        el("div", { className: "name", textContent: "Open this profile" }),
+        el("div", { className: "meta", textContent: text }))), () => openSearchedProfile(text)));
+  }
+
+  if (!friendsData) {
+    if (!isLink) parts.push(el("div", { className: "sd-note" },
+      "Load your friends in the ", el("b", { textContent: "Friends" }), " tab to see them here."));
+  } else if (!isLink) {
+    const rank = f => f.playing ? 0 : f.state > 0 ? 1 : 2;
+    const list = friendsData.friends
+      .filter(f => !q || f.name.toLowerCase().includes(q))
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    if (list.length) {
+      parts.push(el("div", { className: "sd-head", textContent: q ? `Friends called “${text}”` : `Your friends (${list.length})` }));
+      for (const f of list.slice(0, 60)) {
+        parts.push(option(el("div", { className: "sd-row" },
+          avatarWithDot(f),
+          el("div", { className: "info" },
+            el("div", { className: "name", textContent: f.name }),
+            el("div", { className: "status " + statusClass(f), textContent: statusText(f) }))),
+          () => { closeSearchDrop(true); openProfile(f.steamId); }));
+      }
+    } else {
+      parts.push(el("div", { className: "sd-note", textContent: friendsData.friends.length
+        ? `None of your friends is called “${text}”.` : "Your friends list is empty or private." }));
+    }
+  }
+  parts.push(el("div", { className: "sd-foot" },
+    "Anyone else: paste their profile link ", el("code", { textContent: "steamcommunity.com/id/..." }), " or SteamID (17 numbers)."));
+
+  drop.replaceChildren(...parts);
+  drop.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  // With text typed, the first match is ready for Enter.
+  setSearchActive(text && searchDrop.items.length ? 0 : -1);
+}
+
+function setSearchActive(i) {
+  searchDrop.active = i;
+  searchDrop.items.forEach((it, n) => it.node.classList.toggle("active", n === i));
+  searchDrop.items[i]?.node.scrollIntoView({ block: "nearest" });
+}
+
+function closeSearchDrop(clear) {
+  const input = $("playerSearch");
+  $("playerDrop").hidden = true;
+  input.setAttribute("aria-expanded", "false");
+  searchDrop.active = -1;
+  if (clear) { input.value = ""; input.blur(); }
+}
+
+async function openSearchedProfile(text) {
+  const input = $("playerSearch");
+  closeSearchDrop(false);
   input.disabled = true;
   try {
     const id = await call("find_profile", { text });
     input.value = "";
+    input.blur();
     openProfile(id);
   } catch { } finally {
     input.disabled = false;
   }
+}
+
+$("playerSearch").addEventListener("focus", renderSearchDrop);
+$("playerSearch").addEventListener("click", () => { if ($("playerDrop").hidden) renderSearchDrop(); });
+$("playerSearch").addEventListener("input", renderSearchDrop);
+$("playerSearch").addEventListener("blur", () => closeSearchDrop(false));
+$("playerSearch").addEventListener("keydown", e => {
+  const n = searchDrop.items.length;
+  if (e.key === "ArrowDown" && n) { e.preventDefault(); setSearchActive((searchDrop.active + 1) % n); }
+  else if (e.key === "ArrowUp" && n) { e.preventDefault(); setSearchActive(searchDrop.active <= 0 ? n - 1 : searchDrop.active - 1); }
+  else if (e.key === "Escape") { e.preventDefault(); closeSearchDrop(true); }
+});
+// Keep the focus in the box while clicking in the list (or the list closes first).
+$("playerDrop").addEventListener("mousedown", e => e.preventDefault());
+
+$("playerSearchForm").onsubmit = e => {
+  e.preventDefault();
+  const text = $("playerSearch").value.trim();
+  const pick = searchDrop.items[searchDrop.active];
+  if (pick) { pick.run(); return; }
+  if (!text) return;
+  if (looksLikeProfile(text)) { openSearchedProfile(text); return; }
+  toast("No friend with that name. For anyone else, paste their Steam profile link or SteamID.", "error");
 };
 
 // ---------- Discover (games to buy) ----------

@@ -9,6 +9,32 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.4.0-beta.5",
+    date: "2026-12-16",
+    title: "Cleaner game window and easier Play together",
+    changes: [
+      { id: "game-window-clean", type: "better", title: "Cleaner game window",
+        text: "The game window is calmer now. Difficulty and time to 100% sit side by side in two small boxes. Store page, guides, goal and hide are in one row. To change your own hours, click “Details or change” in the time box.",
+        tour: { game: true, target: "#dlgBody .dlg-tiles" } },
+      { id: "game-window-lists", type: "better", title: "Shorter lists you can open",
+        text: "You first see the 8 easiest achievements you still need. Click “Show all” for the rest. Unlocked and impossible achievements are folded away: click their title to open them.",
+        tour: { game: true, target: "#dlgBody .ach-head" } },
+      { id: "game-window-friends", type: "better", title: "Friends who own the game",
+        text: "The game window shows the 3 friends who played the game most, with their hours and progress. “Show all friends” shows the rest. Click a friend to open their profile." },
+      { id: "ach-buttons-hover", type: "changed", title: "Guide buttons show on hover",
+        text: "The video guide, web guide and “Impossible?” buttons next to an achievement now only show when your mouse is on that achievement. That keeps the list easy to read." },
+      { id: "together-pick", type: "changed", title: "Pick friends with one click",
+        text: "In Play together, click anywhere on a friend to add them to your group, and click again to remove them. The list is bigger, with bigger pictures. To open a friend's profile, use the small person button on the right of their name.",
+        tour: { tab: "friends", target: "#btnTogether" } },
+      { id: "search-dropdown", type: "changed", title: "New search box",
+        text: "Click the search box at the top: your friends show right away (online friends first). Type to find a friend by name. To find anyone else, paste their Steam profile link or SteamID (17 numbers). A custom profile name alone doesn't work anymore: use the full link.",
+        tour: { target: "#playerSearch" } },
+      { id: "server-data-works", type: "fixed", title: "See and delete your server data works",
+        text: "“See my server data” and “Delete my server data” in Privacy & terms now work. Before, they said “The server can't do this yet”.",
+        tour: { menu: true, target: "#btnLegal" } },
+    ],
+  },
+  {
     version: "0.4.0-beta.4",
     date: "2026-12-16",
     title: "Privacy and terms",

@@ -122,14 +122,64 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 .ach { align-items: center; }
 .ach .check { margin: 0 9px; }
 .ach:not(.got) .ach-icon { opacity: .8; }
-.ach-tools { display: flex; gap: 2px; align-items: center; flex: none; opacity: .55; transition: opacity .15s; }
+/* Guide and "Impossible?" buttons: only shown on the row under the mouse (less busy). */
+.ach-tools { display: flex; gap: 2px; align-items: center; flex: none; opacity: 0; transition: opacity .15s; }
 .ach:hover .ach-tools, .ach-tools:focus-within { opacity: 1; }
 .ach.impossible .title { text-decoration: line-through; color: var(--muted); }
 .ach.impossible .ach-icon { opacity: .4; filter: grayscale(1); }
 .ach.impossible .ach-tools { opacity: 1; }
+.ach-list .ach:last-child { border-bottom: 1px solid var(--line); }
 
-/* Friends who own the game */
-.friends-box { margin: 16px 0 0; padding: 10px 12px; background: var(--panel2); border-radius: var(--radius-md); }
+/* Game window: two tiles (difficulty, time to 100%) */
+.dlg-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 16px 0 4px; }
+.tile {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
+  border-radius: var(--radius-md); background: var(--panel2); min-width: 0;
+}
+.tile-label {
+  display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+}
+.tile-big { font-size: 22px; font-weight: 700; line-height: 1.2; }
+.tile-why { color: var(--muted); font-size: 12.5px; }
+.tile-sub { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.tile-link { align-self: flex-start; margin-top: 2px; }
+.time-edit { margin: 8px 0 0; padding: 4px 14px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.time-edit .len-box { background: none; padding: 8px 0 0; margin: 0; }
+.time-edit .dlg-actions { margin: 10px 0 0; }
+
+/* "Show all 42" under a folded list */
+.more-btn {
+  display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 5px 4px;
+  background: none; border: none; color: var(--blue); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.more-btn:hover { text-decoration: underline; }
+.more-btn .caret { font-size: 11px; transition: transform .15s; }
+.more-btn .caret.up { transform: rotate(180deg); }
+
+/* Folding sections in the game window (Unlocked, Marked impossible) */
+details.fold { margin-top: 18px; border-top: 1px solid var(--line); }
+details.fold > summary {
+  list-style: none; display: flex; align-items: baseline; gap: 10px; margin: 0; padding: 12px 0 6px; color: var(--text);
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "▸"; color: var(--muted); font-size: 12px; width: 10px; transition: transform .15s; }
+details.fold[open] > summary::before { transform: rotate(90deg); }
+details.fold .fold-title { font-weight: 600; font-size: 15px; }
+
+/* Friends who own the game (game window) */
+.dlg-friends { margin-top: 4px; }
+.gf-list { display: grid; gap: 2px; }
+.gf-row {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) 70px 150px; gap: 10px; align-items: center;
+  padding: 5px 8px; margin: 0 -8px; border-radius: var(--radius-sm); cursor: pointer;
+}
+.gf-row:hover { background: var(--row-hover); }
+.gf-row img { width: 28px; height: 28px; border-radius: 50%; background: var(--panel2); }
+.gf-row .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gf-hours { text-align: right; font-variant-numeric: tabular-nums; }
+.gf-pct { display: grid; grid-template-columns: 1fr 38px; gap: 8px; align-items: center; font-size: 12.5px; text-align: right; }
+.gf-pct .bar { margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 14px;
@@ -182,7 +232,7 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 
 /* ---------- Compact mode & narrow windows ---------- */
 :root[data-compact] .goal { padding: 6px 8px; }
-:root[data-compact] .pick { padding: 3px 6px; }
+:root[data-compact] .pick, :root[data-compact] .fpick { padding: 3px 6px; }
 :root[data-compact] .recent { padding: 5px 12px; }
 :root[data-compact] .ach-icon { width: 32px; height: 32px; }
 @media (max-width: 1100px) {
@@ -192,35 +242,43 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 }
 
 /* ---------- Play together (Friends tab) ---------- */
-.together { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; align-items: start; }
+.together { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
 .friend-pick {
-  position: sticky; top: 76px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
-  max-height: calc(100vh / var(--zoom, 1) - 110px);
+  position: sticky; top: 76px; padding: 14px 12px 10px; display: flex; flex-direction: column; gap: 10px;
+  height: calc(100vh / var(--zoom, 1) - 150px); min-height: 360px;
 }
-.friend-pick input[type=search] { width: 100%; }
-.pick-info { display: flex; justify-content: space-between; align-items: center; min-height: 20px; padding: 0 2px; }
-.pick-list { overflow-y: auto; margin: 0 -6px; padding: 0 6px; display: flex; flex-direction: column; gap: 2px; }
-.pick {
-  display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm);
-  cursor: pointer; border: 1px solid transparent; user-select: none;
+.fpick-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 0 4px 10px; border-bottom: 1px solid var(--line); }
+.fpick-head h3 { margin: 0 0 2px; font-size: 15px; }
+.fpick-list { flex: 1; overflow-y: auto; margin: 0 -6px; padding: 0 6px; display: flex; flex-direction: column; gap: 4px; }
+.fpick {
+  display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 10px; border-radius: var(--radius-md);
+  cursor: pointer; border: 1px solid transparent; user-select: none; transition: background .1s, border-color .1s;
 }
-.pick:hover { background: var(--row-hover); }
-.pick.on { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.pick.private { opacity: .55; cursor: default; }
-.pick.private:hover { background: none; }
-.pick .check {
-  width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1.5px solid var(--line);
-  display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--on-accent);
+.fpick:hover { background: var(--row-hover); border-color: var(--line); }
+.fpick:focus-visible { outline: none; border-color: var(--accent); }
+.fpick.on { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.fpick.private { opacity: .5; cursor: default; }
+.fpick.private:hover { background: none; border-color: transparent; }
+.fpick .check {
+  width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid var(--hover-line);
+  display: grid; place-items: center; font-size: 13px; font-weight: 800; color: var(--on-accent); transition: background .1s, border-color .1s;
 }
-.pick.on .check { background: var(--accent); border-color: var(--accent); }
-.pick img { width: 32px; height: 32px; border-radius: 50%; flex: none; background: var(--panel2); }
-.pick .info { flex: 1; min-width: 0; }
-.pick .name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pick .meta { color: var(--muted); font-size: 12px; }
-.pick .icon-btn { flex: none; }
-.pick-empty { padding: 8px 4px; }
+.fpick:hover:not(.private) .check { border-color: var(--accent); }
+.fpick.on .check { background: var(--accent); border-color: var(--accent); }
+.fpick.private .check { border-style: dashed; }
+.fpick img { width: 40px; height: 40px; border-radius: 50%; flex: none; background: var(--panel2); }
+.fpick .info { flex: 1; min-width: 0; line-height: 1.35; }
+.fpick .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fpick .status, .fpick .meta { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fpick .meta { color: var(--muted); }
+.fpick .profile-btn { flex: none; opacity: .5; }
+.fpick:hover .profile-btn, .fpick .profile-btn:focus-visible { opacity: 1; }
+.fpick-empty { padding: 8px 4px; }
 .together-main { min-width: 0; }
 .together-main .intro h3 { margin: 0 0 6px; }
+.together-intro { text-align: center; padding: 36px 28px; }
+.together-intro > .ic { display: block; width: 40px; height: 40px; color: var(--accent-text); margin: 0 auto 10px; }
+.together-intro p { max-width: 520px; margin-left: auto; margin-right: auto; }
 .together-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .together-head .spacer { flex: 1; }
 .together-head .group { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -249,7 +307,7 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 .show-more { margin-top: 12px; }
 @media (max-width: 860px) {
   .together { grid-template-columns: 1fr; }
-  .friend-pick { position: static; max-height: 320px; }
+  .friend-pick { position: static; height: 380px; min-height: 0; }
 }
 
 /* ---------- Search for a Steam profile (top bar) ---------- */
@@ -261,6 +319,34 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 .player-search > .ic { flex: none; }
 .player-search input { border: none; background: none; outline: none; padding: 0; width: 100%; min-width: 0; color: var(--text); font: inherit; font-size: 13px; }
 .player-search input:disabled { opacity: .6; }
+.player-search { position: relative; }
+.search-drop {
+  position: absolute; left: -1px; top: calc(100% + 6px); z-index: 70; width: 340px; max-height: min(460px, 70vh);
+  display: flex; flex-direction: column; overflow-y: auto; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px var(--shadow); color: var(--text); font-size: 13.5px;
+}
+.sd-head { padding: 6px 8px 4px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.sd-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.sd-row.active { background: var(--hover-bg); }
+.sd-row .avatar { width: 32px; height: 32px; }
+.sd-row .avatar .dot { width: 10px; height: 10px; border-color: var(--panel); }
+.sd-row.active .avatar .dot { border-color: var(--hover-bg); }
+.sd-row .info { flex: 1; min-width: 0; line-height: 1.3; }
+.sd-row .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-row .status, .sd-row .meta { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-row .meta { color: var(--muted); }
+.sd-link .sd-ic {
+  width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-text);
+}
+.sd-note { padding: 10px 8px; color: var(--muted); }
+.sd-note b { color: var(--text); }
+.sd-foot {
+  position: sticky; bottom: -6px; margin: 4px -6px -6px; padding: 8px 14px 10px; background: var(--panel);
+  border-top: 1px solid var(--line); color: var(--muted); font-size: 12px;
+}
+.sd-foot code { font-size: 11.5px; }
 /* Narrow window: make room for the search box (the avatar still opens the menu). */
 @media (max-width: 1180px) {
   .topbar { gap: 10px; padding-left: 16px; padding-right: 16px; }
@@ -303,11 +389,8 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 .status { color: var(--muted); }
 .status.online { color: var(--blue); }
 .status.in-game { color: #7cb342; font-weight: 600; }
-.pick .avatar { width: 32px; height: 32px; }
-.pick .avatar .dot { width: 10px; height: 10px; }
-.pick .check { background: none; cursor: pointer; padding: 0; }
-.pick .check:hover:not(:disabled) { border-color: var(--accent); }
-.pick .check:disabled { cursor: default; opacity: .4; }
+.fpick .avatar { width: 40px; height: 40px; }
+.fpick .avatar .dot { width: 11px; height: 11px; }
 
 /* ---------- Hover card ---------- */
 .hover-card {

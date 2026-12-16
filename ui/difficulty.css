@@ -21,11 +21,6 @@
 /* Little dots that show the level, like ●●●○○ */
 .diff .dots { letter-spacing: 1px; font-size: 9px; opacity: .9; }
 
-/* Difficulty block in the game details window */
-.diff-box {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 14px 0 4px;
-  padding: 12px 14px; border-radius: 10px; background: var(--panel2);
-}
-.diff-box .diff { font-size: 14px; padding: 3px 12px; }
-.diff-box .why { color: var(--muted); font-size: 13px; flex: 1; min-width: 240px; }
+/* Difficulty tile in the game details window (tiles: features.css) */
+.diff-tile > .diff { font-size: 14px; padding: 3px 12px; align-self: flex-start; }
 .gcard .diff, .item .diff { margin-top: 8px; }
