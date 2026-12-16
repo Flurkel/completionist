@@ -170,6 +170,19 @@ pub fn remaining_hours(game: &Game, length_hours: f64) -> f64 {
     (length_hours * (1.0 - game.completion())).max(0.5)
 }
 
+/// Unfinished games nobody has a length for yet: started games first (they are the ones
+/// you can plan soonest), then the best candidates to finish.
+pub fn without_length<'a>(library: &'a Library, lengths: &Lengths) -> Vec<&'a Game> {
+    let mut list: Vec<&Game> = recommend(library)
+        .into_iter()
+        .map(|r| r.game)
+        .filter(|g| !lengths.contains_key(&g.appid))
+        .collect();
+    // Stable sort: keeps the recommendation order inside both groups.
+    list.sort_by_key(|g| g.unlocked() == 0);
+    list
+}
+
 pub fn plan<'a>(library: &'a Library, lengths: &Lengths, weekday_max: f64) -> Plan<'a> {
     let mut plan = Plan { weekday: Vec::new(), weekend: Vec::new(), unknown: Vec::new() };
     for rec in recommend(library) {
@@ -269,5 +282,36 @@ mod tests {
         let many = game(&[(30.0, false); 200]);
         let diff = difficulty(&many).unwrap() - difficulty(&few).unwrap();
         assert!((diff - 1.0).abs() < 0.11, "diff was {diff}");
+    }
+
+    #[test]
+    fn games_without_length_started_first() {
+        let with_id = |appid, percents: &[(f64, bool)]| Game { appid, ..game(percents) };
+        let library = Library {
+            steam_id: String::new(),
+            synced_at: 0,
+            persona: String::new(),
+            avatar: String::new(),
+            country: String::new(),
+            games: vec![
+                with_id(1, &[(90.0, false), (90.0, false)]),             // not started
+                with_id(2, &[(50.0, true), (20.0, false)]),              // started
+                with_id(3, &[(50.0, true), (20.0, false)]),              // started, has a length
+                with_id(4, &[(50.0, true), (20.0, true)]),               // 100%: not in the plan
+            ],
+        };
+        let mut lengths = Lengths::new();
+        lengths.insert(3, crate::store::LengthEntry { name: "x".into(), hours: 5.0, ..Default::default() });
+        let ids: Vec<u32> = without_length(&library, &lengths).iter().map(|g| g.appid).collect();
+        assert_eq!(ids, vec![2, 1]);
+    }
+
+    #[test]
+    fn old_settings_get_default_play_time() {
+        let s: crate::store::Settings = serde_json::from_str(r#"{"profile":"x","weekday_max":8.0}"#).unwrap();
+        assert_eq!(s.play_time, crate::store::PlayTime::default());
+        assert!(s.play_time.is_valid());
+        assert!(!crate::store::PlayTime { weekday: 25.0, weekend: 1.0 }.is_valid());
+        assert!(!crate::store::PlayTime { weekday: f64::NAN, weekend: 1.0 }.is_valid());
     }
 }

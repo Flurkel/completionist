@@ -654,26 +654,201 @@ function leftBadge(g) {
 }
 
 // ---------- Plan ----------
-function planItem(g) {
-  const left = g.total - g.unlocked;
-  return el("div", { className: "item", onclick: () => openGame(g.id) },
-    cover(g, "thumb"),
-    el("div", { className: "info" },
-      el("div", { className: "name", textContent: g.name, title: g.name }),
-      el("div", { className: "meta", textContent: `${pct(g.pct)} done · ${left} achievement${left === 1 ? "" : "s"} left` }),
-      bar(g.pct),
-      leftBadge(g)),
-    el("div", { className: "hours", title: lengthSourceText(g) },
-      "~" + fmtH(g.left), el("small", { textContent: `of ${fmtH(g.length)}` }),
-      g.lengthSource ? el("small", { className: "len-src", textContent: g.lengthSource === "igdb" ? "IGDB" : "players" }) : null));
+// You pick how much time you have per day; the plan fills your days with games:
+// quick games (done in one weekday evening) on weekdays, longer ones on weekend days.
+const WEEKDAY_CHOICES = [0, 0.5, 1, 2, 3, 4];
+const WEEKEND_CHOICES = [0, 1, 2, 4, 6, 8];
+const PLAN_SHOWN = 10;       // games in "Your road to 100%" before "Show all"
+const NO_LENGTH_SHOWN = 6;   // games without a time before "Show all"
+const PLAN_DAYS = 365;       // how far ahead the plan looks
+const DAY_SHOWN = 4;         // games shown per day in "Your week"
+const planUi = { all: false, noLengthAll: false };
+
+/** "None", "30 min", "2 h": for the time buttons. */
+const dayTime = h => h === 0 ? "None" : h < 1 ? `${Math.round(h * 60)} min` : `${h} h`;
+/** Hours for one game on one day: "45 min", "1.5 h". */
+const shortH = h => h < 1 ? `${Math.max(5, Math.round(h * 60 / 5) * 5)} min` : `${Math.round(h * 10) / 10} h`;
+
+/** Unfinished games that have a time, in the order you play them:
+ *  "Play first" games, then games you started, then quickest first. */
+function planGames() {
+  const first = new Set(D.planFirst || []), skip = new Set(D.planSkip || []);
+  const list = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.left != null && !skip.has(g.id));
+  const rank = g => (first.has(g.id) ? 0 : 2) + (g.unlocked > 0 ? 0 : 1);
+  return list.sort((a, b) => rank(a) - rank(b) || a.left - b.left);
 }
 
-/** Where a game's length comes from, in words. */
-function lengthSourceText(g) {
-  if (g.length == null) return "";
-  if (g.lengthSource === "players") return `${fmtH(g.length)} to 100%: the middle of what ${g.lengthCount} player${g.lengthCount === 1 ? "" : "s"} filled in`;
-  if (g.lengthSource === "igdb") return `${fmtH(g.length)} to 100%: from IGDB.com${g.lengthCount ? ` (${g.lengthCount} votes)` : ""}`;
-  return `${fmtH(g.length)} to 100%: your own time`;
+/** Fills the days from today on. Returns the first 7 days (what to play each day) and,
+ *  per game, the day (0 = today) it reaches 100%. */
+function makePlan(list, time, start = new Date()) {
+  const first = new Set(D.planFirst || []);
+  const rem = new Map(list.map(g => [g.id, g.left]));
+  // "Quick" = done in one weekday evening (or one weekend day when there's no weekday time).
+  const quickMax = time.weekday > 0 ? time.weekday : time.weekend;
+  const focus = list.filter(g => first.has(g.id));
+  const quick = list.filter(g => !first.has(g.id) && g.left <= quickMax);
+  const long = list.filter(g => !first.has(g.id) && g.left > quickMax);
+  const open = arr => arr.filter(g => rem.get(g.id) > 1e-6);
+  const days = [], finish = new Map();
+  let left = list.length;
+  for (let i = 0; i < PLAN_DAYS && (left > 0 || i < 7); i++) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const weekend = date.getDay() === 0 || date.getDay() === 6;
+    const hours = weekend ? time.weekend : time.weekday;
+    let cap = hours;
+    const items = [];
+    const take = (g, h) => {
+      h = Math.min(h, rem.get(g.id));
+      rem.set(g.id, rem.get(g.id) - h);
+      cap -= h;
+      const done = rem.get(g.id) <= 1e-6;
+      if (done) { finish.set(g.id, i); left--; }
+      items.push({ g, h, done, after: rem.get(g.id) });
+    };
+    const whole = arr => { for (const g of open(arr)) if (rem.get(g.id) <= cap + 1e-6) take(g, rem.get(g.id)); };
+    // Part of a game: at least half an hour, never tiny bits.
+    const part = (arr, max = Infinity) => {
+      for (const g of open(arr)) { if (cap < 0.5 || max < 0.5) break; const h = Math.min(cap, max, rem.get(g.id)); max -= h; take(g, h); }
+    };
+    if (cap > 0) {
+      // "Play first" games get half of the day; the rest of the plan keeps going.
+      if (open(focus).length) part(focus, Math.max(0.5, Math.round(hours) / 2));
+      if (weekend) { part(long); whole(quick); part(quick); }
+      else { whole(quick); part(open(long).length ? long : quick); }
+      part(focus);                    // time left and nothing else to do
+    }
+    if (i < 7) days.push({ date, weekend, hours, items });
+  }
+  return { days, finish };
+}
+
+/** When a game reaches 100%, from its day number in the plan. */
+function finishText(day) {
+  if (day == null) return "Over a year";
+  if (day === 0) return "Today";
+  if (day === 1) return "Tomorrow";
+  const date = new Date(); date.setDate(date.getDate() + day);
+  if (day < 7) return date.toLocaleDateString("en-GB", { weekday: "long" });
+  if (day < 14) return "Next week";
+  if (day < 60) return `In ${Math.round(day / 7)} weeks`;
+  return `In ${Math.round(day / 30)} months`;
+}
+
+function renderPlan() {
+  const time = D.playTime || { weekday: 2, weekend: 4 };
+  const list = planGames();
+  const plan = makePlan(list, time);
+  const doneWeek = list.filter(g => plan.finish.get(g.id) < 7).length;
+  const doneMonth = list.filter(g => plan.finish.get(g.id) < 30).length;
+  renderPlanTime(time, list, doneWeek, doneMonth);
+  renderWeek(plan, time, list);
+
+  // Your road to 100%: every planned game, "Play first" ones on top, then by the day it reaches 100%.
+  const first = new Set(D.planFirst || []);
+  const day = g => plan.finish.get(g.id) ?? Infinity;
+  const road = [...list].sort((a, b) => first.has(b.id) - first.has(a.id) || day(a) - day(b));
+  const shown = planUi.all ? road : road.slice(0, PLAN_SHOWN);
+  $("planList").replaceChildren(...(list.length
+    ? [...shown.map(g => planRow(g, plan.finish.get(g.id), first.has(g.id))),
+      list.length > PLAN_SHOWN ? el("div", { className: "ov-more" }, moreButton(list.length, planUi.all, () => { planUi.all = !planUi.all; renderPlan(); }, "games")) : null].filter(Boolean)
+    : [el("div", { className: "empty", style: "border:none", textContent: "No games to plan yet: give the games below a time first." })]));
+
+  // Games left out with "Not now".
+  const skipped = games(D.planSkip || []).filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total);
+  $("planSkipped").replaceChildren(...(skipped.length ? [foldSection("planSkipped", `Not now (${skipped.length})`, "left out of your plan",
+    skipped.map(g => el("div", { className: "skip-row" },
+      el("span", { className: "name", textContent: g.name, title: g.name, onclick: () => openGame(g.id) }),
+      el("span", { className: "muted small", textContent: pct(g.pct) }),
+      el("button", { className: "btn small", textContent: "Put back", onclick: () => setPlanChoice(g, "") }))))] : []));
+
+  // Games nobody has a time for: they can't be planned until someone adds one.
+  const noLength = games(D.noLength);
+  $("noLengthBox").hidden = !noLength.length;
+  $("noLengthNote").textContent = setup.server
+    ? "No time from you, other players or IGDB yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours. Other players only see the middle of everyone's times, never your name."
+    : "No time yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours.";
+  const nl = planUi.noLengthAll ? noLength : noLength.slice(0, NO_LENGTH_SHOWN);
+  $("noLengthList").replaceChildren(...nl.map(lengthRow),
+    noLength.length > NO_LENGTH_SHOWN ? el("div", { className: "ov-more" }, moreButton(noLength.length, planUi.noLengthAll, () => { planUi.noLengthAll = !planUi.noLengthAll; renderPlan(); }, "games")) : null);
+}
+
+/** The top panel: how much time you have (buttons), and what that gets you. */
+function renderPlanTime(time, list, doneWeek, doneMonth) {
+  const row = (label, sub, key, choices) => {
+    const opts = [...new Set([...choices, time[key]])].sort((a, b) => a - b);
+    return el("div", { className: "pt-row" },
+      el("div", { className: "pt-label" }, el("b", { textContent: label }), el("span", { className: "muted small", textContent: sub })),
+      el("div", { className: "seg", role: "radiogroup", "aria-label": label },
+        ...opts.map(h => el("button", { type: "button", className: h === time[key] ? "on" : "", role: "radio",
+          "aria-checked": String(h === time[key]), textContent: dayTime(h), onclick: () => setPlayTime({ ...time, [key]: h }) }))));
+  };
+  const week = time.weekday * 5 + time.weekend * 2;
+  let result;
+  if (!week) result = el("div", { className: "pt-result" }, el("b", { textContent: "No time this week?" }), el("span", { className: "muted", textContent: "Pick how much you can play, and the plan fills itself." }));
+  else if (!list.length) result = el("div", { className: "pt-result" }, el("b", { textContent: `${num(week)} h a week` }), el("span", { className: "muted", textContent: "Give your games a time below to see what you can finish." }));
+  else result = el("div", { className: "pt-result" },
+    el("div", { className: "pt-big" }, el("b", { textContent: num(doneWeek) }), el("span", { textContent: doneWeek === 1 ? "game to 100% this week" : "games to 100% this week" })),
+    el("span", { className: "muted", textContent: `${num(doneMonth)} in the next 30 days · ${num(week)} h of playing a week` }));
+  $("planTime").replaceChildren(
+    el("div", { className: "pt-pick" },
+      el("h2", {}, uiIcon("clock"), " How much time do you have to play?"),
+      row("Weekdays", "Monday to Friday, per day", "weekday", WEEKDAY_CHOICES),
+      row("Weekend", "Saturday and Sunday, per day", "weekend", WEEKEND_CHOICES)),
+    result);
+}
+
+async function setPlayTime(time) {
+  D.playTime = time;
+  renderPlan();
+  try { await call("set_play_time", time); } catch { }
+}
+
+async function setPlanChoice(g, choice) {
+  try {
+    setData(await call("set_plan_choice", { appid: g.id, choice }));
+    if (choice === "skip") toast(`${g.name} is left out of your plan. Find it under "Not now".`, "ok");
+  } catch { }
+}
+
+/** Seven days from today: what to play each day. */
+function renderWeek(plan, time, list) {
+  const total = plan.days.reduce((s, d) => s + d.items.reduce((a, x) => a + x.h, 0), 0);
+  $("weekNote").textContent = list.length && total ? `${shortH(total)} planned · quick games on weekdays, longer ones on the weekend` : "";
+  $("weekStrip").replaceChildren(...plan.days.map((d, i) => {
+    const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.date.toLocaleDateString("en-GB", { weekday: "long" });
+    const items = d.items.slice(0, DAY_SHOWN).map(({ g, h, done, after }) => el("div", { className: "wk-item" + (done ? " fin" : ""), title: g.name, onclick: () => openGame(g.id) },
+      cover(g, "wk-cover"),
+      el("div", { className: "wk-name", textContent: g.name }),
+      el("div", { className: "wk-meta" }, el("span", { textContent: shortH(h) }),
+        done ? el("span", { className: "wk-done", textContent: "★ 100%" }) : el("span", { className: "muted", textContent: `${shortH(after)} to go` }))));
+    let empty = null;
+    if (!items.length) empty = el("div", { className: "wk-empty muted small", textContent: d.hours ? "Nothing planned" : "No time" });
+    else if (d.items.length > DAY_SHOWN) {
+      const rest = d.items.slice(DAY_SHOWN);
+      empty = el("div", { className: "wk-empty muted small", title: rest.map(x => x.g.name).join("\n"), textContent: `+ ${rest.length} more` });
+    }
+    return el("div", { className: "wk-day" + (d.weekend ? " weekend" : "") + (i === 0 ? " today" : "") },
+      el("div", { className: "wk-head" }, el("b", { textContent: name }), el("span", { className: "muted small", textContent: d.hours ? dayTime(d.hours) : "" })),
+      ...items, empty);
+  }));
+}
+
+/** One game in "Your road to 100%": progress, time left and when it's done. */
+function planRow(g, day, isFirst) {
+  const left = g.total - g.unlocked;
+  const src = g.lengthSource === "igdb" ? "time from IGDB" : g.lengthSource === "players" ? `time from ${g.lengthCount} player${g.lengthCount === 1 ? "" : "s"}` : "your own time";
+  const stop = fn => e => { e.stopPropagation(); fn(); };
+  return el("div", { className: "ov-row plan-row" + (isFirst ? " first" : ""), onclick: () => openGame(g.id) },
+    cover(g, "thumb"),
+    el("div", { className: "info" },
+      el("div", { className: "name", title: g.name }, isFirst ? el("span", { className: "first-tag", textContent: "First" }) : null, g.name),
+      el("div", { className: "ov-bar" }, bar(g.pct, g.pct >= 0.9 ? "close" : ""), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
+      el("div", { className: "meta", textContent: `${left} achievement${left === 1 ? "" : "s"} left · about ${shortH(g.left)} to go (${src})` })),
+    el("div", { className: "plan-right" },
+      el("div", { className: "plan-when" }, el("span", { className: "muted small", textContent: "Reaches 100%" }), el("b", { textContent: finishText(day) })),
+      el("div", { className: "plan-actions" },
+        el("button", { className: "btn small", textContent: isFirst ? "Normal order" : "Play first", onclick: stop(() => setPlanChoice(g, isFirst ? "" : "first")) }),
+        el("button", { className: "btn small ghost", textContent: "Not now", onclick: stop(() => setPlanChoice(g, "skip")) }))));
 }
 
 /** The "How long to 100%" box in the game window: you, other players and IGDB. */
@@ -702,48 +877,28 @@ function lengthBox(g) {
     ...rows, used);
 }
 
-function fillList(box, list, emptyText) {
-  const max = 25;
-  const items = list.slice(0, max).map(planItem);
-  if (list.length > max) items.push(el("div", { className: "muted small", textContent: `+ ${list.length - max} more` }));
-  box.replaceChildren(...(items.length ? items : [el("div", { className: "empty", textContent: emptyText })]));
-}
-
-function renderPlan() {
-  $("weekdayMax").value = D.weekdayMax;
-  const none = "No games here yet. Add game lengths below.";
-  fillList($("weekdayList"), games(D.weekday), none);
-  fillList($("weekendList"), games(D.weekend), none);
-
-  const list = games(D.noLength).slice(0, 20);
-  $("noLengthList").replaceChildren(...(list.length ? list.map(lengthRow)
-    : [el("div", { className: "empty", style: "border:none", textContent: "Every unfinished game has a length. Nice!" })]));
-}
-
+/** A game without a time: type the hours to 100% and press Enter or Save. */
 function lengthRow(g) {
-  const input = el("input", { type: "number", min: "0.5", step: "0.5", placeholder: "hours" });
+  const input = el("input", { type: "number", min: "0.5", step: "0.5", placeholder: "hours", "aria-label": `Hours to 100% for ${g.name}` });
   const save = async () => {
     const h = parseFloat(input.value);
-    if (!(h > 0)) { toast("Type the number of hours first.", "error"); return; }
+    if (!(h > 0)) { toast("Type the number of hours first.", "error"); input.focus(); return; }
     try {
       setData(await call("set_length", { appid: g.id, hours: h }));
-      toast(`Saved: ${g.name} takes ${h} h to 100%.`, "ok");
+      toast(`Saved: ${g.name} takes ${h} h to 100%. It's in your plan now.`, "ok");
     } catch { }
   };
   input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+  const left = g.total - g.unlocked;
   return el("div", { className: "len-row" },
-    el("div", { className: "name", textContent: g.name, title: g.name, onclick: () => openGame(g.id) }),
-    el("div", { className: "pct", textContent: pct(g.pct) }),
-    el("button", { className: "link", textContent: "Look up", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
-    input,
-    el("button", { className: "btn small", textContent: "Save", onclick: save }));
+    cover(g, "thumb"),
+    el("div", { className: "len-info" },
+      el("div", { className: "name", textContent: g.name, title: g.name, onclick: () => openGame(g.id) }),
+      el("div", { className: "muted small", textContent: `${pct(g.pct)} done · ${left} achievement${left === 1 ? "" : "s"} left` })),
+    el("button", { className: "link small", textContent: "Look it up", title: "Search HowLongToBeat for this game", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
+    el("label", { className: "len-input" }, el("span", { className: "muted small", textContent: "100% takes" }), input, el("span", { className: "muted small", textContent: "h" })),
+    el("button", { className: "btn small primary", textContent: "Save", onclick: save }));
 }
-
-$("weekdayMax").addEventListener("change", async () => {
-  const h = parseFloat($("weekdayMax").value);
-  if (!(h > 0)) return;
-  try { setData(await call("set_weekday_max", { hours: h })); } catch { }
-});
 
 // ---------- All games ----------
 let sortKey = "minutes", sortDir = -1;
@@ -1151,7 +1306,7 @@ $("friendSearch").addEventListener("keydown", e => {
   else $("friendGrid").querySelector(".friend-card")?.click();
 });
 $("friendSort").onchange = () => friendsData && (togetherOn ? renderPickList() : renderFriendGrid());
-$("btnTogether").onclick = () => { togetherOn = !togetherOn; renderFriends(); window.scrollTo(0, 0); };
+$("btnTogether").onclick = () => { togetherOn = !togetherOn; renderFriends(); window.scrollTo(0, 0); navNote(); };
 
 /** Online status changes all the time: ask Steam again when the Friends tab opens (quick). */
 let statusBusy = false;
@@ -1410,11 +1565,14 @@ async function loadFriends() {
 }
 
 let compareData = null;
+let compareId = null; // the friend in the compare view
 async function compareFriend(f) {
   if (friendsBusy) return;
   friendsBusy = true;
+  compareId = f.steamId;
   $("friendsMain").hidden = true;
   $("compareView").hidden = false;
+  navNote();
   $("compareHead").replaceChildren(compareHeader(f));
   $("compareCards").replaceChildren();
   $("compareList").replaceChildren();
@@ -1489,6 +1647,7 @@ $("btnCompareBack").onclick = () => {
   const back = compareFromProfile;
   compareFromProfile = null;
   if (back) openProfile(back);
+  else navNote();
 };
 $("compareSort").onchange = () => compareData && renderCompare();
 
@@ -1510,8 +1669,10 @@ async function openProfile(id) {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.remove("active"));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-profile"));
   window.scrollTo(0, 0);
-  if (profileId === id && profileData) { renderProfile(); return; }
+  const same = profileId === id && profileData;
   profileId = id;
+  navNote();
+  if (same) { renderProfile(); return; }
   profileData = null;
   Object.assign(profileView, { sort: "hours", filter: "all", q: "", all: false });
   $("profileStatus").textContent = "";
@@ -1675,12 +1836,13 @@ function playTogetherWith(id) {
 
 let compareFromProfile = null; // "Back" in the compare view returns to this profile
 function compareWith(f) {
-  goTab("friends");
+  navQuiet(() => goTab("friends")); // profile → compare is one step back
   compareFriend(f);
   compareFromProfile = f.steamId;
 }
 
-$("profileBack").onclick = () => goTab(profileFrom || "overview");
+// The Back button on the page does the same as the mouse's back button.
+$("profileBack").onclick = () => nav.back.length ? navGo(-1) : goTab(profileFrom || "overview");
 $("profileReload").onclick = () => profileId && loadProfile(profileId);
 $("btnMyProfile").onclick = () => openProfile(D.steamId);
 
@@ -1890,11 +2052,104 @@ async function loadSaved() {
   renderDiscover();
 }
 
+// ---------- Back and forward (mouse side buttons, Alt+Left / Alt+Right) ----------
+// Every place you go (a tab, a profile, comparing with a friend, Play together) is
+// remembered, like in a web browser. navNote() is called after each move.
+const nav = { back: [], fwd: [], cur: null, moving: false };
+const NAV_MAX = 50;
+
+/** Where you are now. */
+function currentView() {
+  if (!$("tab-profile").classList.contains("hidden")) return { kind: "profile", id: profileId };
+  const tab = currentTab() || "overview";
+  if (tab === "friends" && !$("compareView").hidden) return { kind: "compare", id: compareId };
+  return { kind: "tab", tab, together: tab === "friends" && togetherOn };
+}
+const sameView = (a, b) => a.kind === b.kind && a.tab === b.tab && a.id === b.id && a.together === b.together;
+
+function navNote() {
+  if (nav.moving) return;
+  const v = currentView();
+  if (nav.cur && sameView(v, nav.cur)) return;
+  if (nav.cur) {
+    nav.back.push(nav.cur);
+    if (nav.back.length > NAV_MAX) nav.back.shift();
+  }
+  nav.fwd = [];
+  nav.cur = { ...v, y: 0 };
+}
+/** Runs `fn` without remembering the steps in between (one move = one Back). */
+function navQuiet(fn) {
+  nav.moving = true;
+  try { fn(); } finally { nav.moving = false; }
+}
+// Remember how far down you scrolled, to go back to the same place.
+window.addEventListener("scroll", () => { if (nav.cur && !nav.moving) nav.cur.y = window.scrollY; }, { passive: true });
+
+/** dir -1 = back, 1 = forward. Back first closes an open window (like Escape). */
+function navGo(dir) {
+  if ($("main").classList.contains("hidden")) return;
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  if (dlg) {
+    if (dir < 0) {
+      const cancel = new Event("cancel", { cancelable: true });
+      dlg.dispatchEvent(cancel);
+      if (!cancel.defaultPrevented) dlg.close();
+    }
+    return;
+  }
+  const from = dir < 0 ? nav.back : nav.fwd, to = dir < 0 ? nav.fwd : nav.back;
+  if (!from.length || friendsBusy) return;
+  const target = from.pop();
+  to.push(nav.cur);
+  navQuiet(() => showView(target));
+  nav.cur = { ...currentView(), y: target.y || 0 };
+  const y = target.y || 0;
+  requestAnimationFrame(() => window.scrollTo(0, y));
+}
+
+nav.cur = { ...currentView(), y: 0 }; // where the app starts (Overview)
+
+function showView(v) {
+  hideHover();
+  $("profileBtn").classList.remove("open");
+  closeSearchDrop(false);
+  if (v.kind === "profile") return openProfile(v.id);
+  const f = v.kind === "compare" ? friendById(v.id) : null;
+  if (f) {
+    goTab("friends");
+    compareFriend(f);
+    return;
+  }
+  $("compareView").hidden = true;
+  if (v.kind === "compare") v = { kind: "tab", tab: "friends" }; // that friend is gone: their list
+  if (v.tab === "friends") togetherOn = !!v.together;
+  goTab(v.tab || "overview");
+  if (v.tab === "friends") renderFriends();
+}
+
+// The mouse's side buttons are 3 (back) and 4 (forward). Stop the WebView's own
+// handling, then move inside the app.
+window.addEventListener("mousedown", e => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+window.addEventListener("mouseup", e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  navGo(e.button === 3 ? -1 : 1);
+});
+window.addEventListener("keydown", e => {
+  const back = e.key === "BrowserBack" || (e.altKey && e.key === "ArrowLeft");
+  const fwd = e.key === "BrowserForward" || (e.altKey && e.key === "ArrowRight");
+  if (!back && !fwd) return;
+  e.preventDefault();
+  navGo(back ? -1 : 1);
+});
+
 // ---------- Tabs & menu ----------
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
   window.scrollTo(0, 0);
+  navNote();
 });
 $("profileBtn").onclick = e => {
   e.stopPropagation();

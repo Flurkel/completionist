@@ -9,6 +9,31 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.5.0-beta.1",
+    date: "2026-12-17",
+    title: "A new Plan tab, and the mouse back button works",
+    changes: [
+      { id: "plan-time", type: "new", title: "Pick how much time you have",
+        text: "Plan tab: click how long you can play on a weekday and on a weekend day (from 30 minutes to 8 hours). No more typing numbers. The plan changes right away, and the box on the right says how many games you can get to 100% this week.",
+        tour: { tab: "plan", target: "#planTime" } },
+      { id: "plan-week", type: "new", title: "Your week, day by day",
+        text: "The Plan tab now shows the next 7 days and what to play on each day. Quick games (done in one evening) go on weekdays, longer games on the weekend. A star shows the day a game reaches 100%. Click a game to open it.",
+        tour: { tab: "plan", target: "#weekStrip" } },
+      { id: "plan-road", type: "new", title: "When each game reaches 100%",
+        text: "“Your road to 100%” lists every game with a time and the day it reaches 100% at your pace: today, Saturday, in 3 weeks… Rest your mouse on a game for two buttons: “Play first” gives that game half of your time every day, “Not now” leaves it out of the plan (find it again under “Not now”).",
+        tour: { tab: "plan", target: "#planList" } },
+      { id: "mouse-back", type: "new", title: "Back and forward with your mouse",
+        text: "The back and forward buttons on the side of your mouse now work everywhere, like in a web browser: go back to the tab you were on, from a profile, from comparing with a friend, or out of Play together. Back also closes an open game window. Alt + Left arrow and Alt + Right arrow do the same. The Back button on a profile page now works the same way." },
+      { id: "plan-no-time", type: "better", title: "Clearer “Games without a time”",
+        text: "The old text still talked about filling in HowLongToBeat times, which is not how it works anymore. Now it explains that nobody (not you, other players or IGDB) has a time for these games yet, so they can't be planned. Each game shows its picture and progress, and only 6 show until you click “Show all”.",
+        tour: { tab: "plan", target: "#noLengthBox" } },
+      { id: "plan-removed", type: "removed", title: "The “weekday games / weekend games” lists",
+        text: "The two long lists and the “at most 8 hours left” number are gone. The week plan does the same job, and it's easier to read. Your old number is not used anymore: the plan starts at 2 hours on weekdays and 4 hours on weekend days. Change it with one click." },
+      { id: "plan-guess", type: "problem", title: "The plan is a guess",
+        text: "The time left for a game is its time to 100% times the part of the achievements you still need. Some achievements take much longer than others, so a game can take more or less time than the plan says." },
+    ],
+  },
+  {
     version: "0.4.0",
     date: "2026-12-16",
     title: "The big friends update: Play together, profiles, a new Overview and no API key",

@@ -2,15 +2,16 @@
 
 use crate::history::{self, goal_progress};
 use crate::stats;
-use crate::store::{Achievement, Choices, Game, GoalKind, Lengths, Library};
+use crate::store::{Achievement, Choices, Game, GoalKind, Lengths, Library, PlayTime};
 use serde_json::{Value, json};
 
 /// Achievements this rare (in % of players) are probably impossible (removed events, bugs).
 pub const MAYBE_IMPOSSIBLE_BELOW: f64 = 0.05;
 
-pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, weekday_max: f64, now: u64) -> Value {
+/// `play_time`: the hours per day the user has (the Plan tab makes the week plan from it).
+pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, play_time: PlayTime, now: u64) -> Value {
     let p = stats::progress(library);
-    let plan = stats::plan(library, lengths, weekday_max);
+    let no_length = stats::without_length(library, lengths);
     let next: Vec<u32> = stats::recommend(library).iter().take(12).map(|r| r.game.appid).collect();
     let h = history::history(library, now, 40);
 
@@ -46,7 +47,9 @@ pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, weekday_ma
         "persona": library.persona,
         "avatar": library.avatar,
         "syncedAt": library.synced_at,
-        "weekdayMax": weekday_max,
+        "playTime": { "weekday": play_time.weekday, "weekend": play_time.weekend },
+        "planFirst": choices.plan_first,
+        "planSkip": choices.plan_skip,
         "progress": {
             "totalGames": p.total_games,
             "playedGames": p.played_games,
@@ -81,9 +84,7 @@ pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, weekday_ma
         },
         "goals": goals,
         "next": next,
-        "weekday": plan.weekday.iter().map(|e| e.game.appid).collect::<Vec<_>>(),
-        "weekend": plan.weekend.iter().map(|e| e.game.appid).collect::<Vec<_>>(),
-        "noLength": plan.unknown.iter().map(|g| g.appid).collect::<Vec<_>>(),
+        "noLength": no_length.iter().map(|g| g.appid).collect::<Vec<_>>(),
         "games": games,
     })
 }

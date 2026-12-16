@@ -249,6 +249,12 @@ pub struct Choices {
     pub impossible: BTreeMap<u32, BTreeSet<String>>,
     #[serde(default)]
     pub goals: Vec<Goal>,
+    /// Plan tab: games to play before the others ("Play first").
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub plan_first: BTreeSet<u32>,
+    /// Plan tab: games left out of the plan for now ("Not now").
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub plan_skip: BTreeSet<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -335,9 +341,9 @@ pub struct Settings {
     /// With it, no own API key is needed. Secret, like the key.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub server_token: String,
-    /// Games with at most this many hours left are "weekday games".
-    #[serde(default = "default_weekday_max")]
-    pub weekday_max: f64,
+    /// How much time the user has to play (Plan tab).
+    #[serde(default)]
+    pub play_time: PlayTime,
     /// Which versions to update to: "stable" (everyone) or "beta" (testers only).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub channel: String,
@@ -352,15 +358,28 @@ impl Settings {
     }
 }
 
-fn default_weekday_max() -> f64 {
-    8.0
+/// Hours per day the user has to play, on a weekday and on a weekend day (Plan tab).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct PlayTime {
+    pub weekday: f64,
+    pub weekend: f64,
+}
+
+impl Default for PlayTime {
+    fn default() -> Self {
+        PlayTime { weekday: 2.0, weekend: 4.0 }
+    }
+}
+
+impl PlayTime {
+    /// At most 24 hours a day, at least nothing.
+    pub fn is_valid(&self) -> bool {
+        [self.weekday, self.weekend].iter().all(|h| h.is_finite() && (0.0..=24.0).contains(h))
+    }
 }
 
 pub fn load_settings() -> Result<Settings, String> {
-    Ok(read_json("settings.json")?.unwrap_or_else(|| Settings {
-        weekday_max: default_weekday_max(),
-        ..Settings::default()
-    }))
+    Ok(read_json("settings.json")?.unwrap_or_default())
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {

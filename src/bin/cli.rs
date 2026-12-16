@@ -152,7 +152,7 @@ fn run(command: Command) -> Result<(), String> {
             let lengths = store::load_lengths()?;
             let value = match game {
                 Some(appid) => dashboard::game_detail(&library, &lengths, appid).ok_or("No such game")?,
-                None => dashboard::build(&library, &lengths, &store::load_choices()?, 8.0, sync::now()),
+                None => dashboard::build(&library, &lengths, &store::load_choices()?, store::load_settings()?.play_time, sync::now()),
             };
             println!("{value}");
         }

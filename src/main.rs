@@ -59,7 +59,8 @@ fn main() {
             accept_terms,
             my_server_data,
             delete_server_data,
-            set_weekday_max,
+            set_play_time,
+            set_plan_choice,
             open_store_page,
             open_guides_page,
             open_achievement_guide,
@@ -429,7 +430,7 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
         let choices = store::load_choices()?;
         let mut library = summary.library;
         store::apply_choices(&mut library, &choices);
-        let mut data = dashboard::build(&library, &all_lengths()?, &choices, settings.weekday_max, sync::now());
+        let mut data = dashboard::build(&library, &all_lengths()?, &choices, settings.play_time, sync::now());
         data["syncInfo"] = json!({
             "privateLeftOut": summary.private_left_out,
             "failed": summary.failed,
@@ -453,7 +454,7 @@ fn current_dashboard() -> Result<Option<Value>, String> {
     let lengths = all_lengths().unwrap_or_default();
     let choices = store::load_choices()?;
     Ok(store::load_library()?
-        .map(|lib| dashboard::build(&lib, &lengths, &choices, settings.weekday_max, sync::now())))
+        .map(|lib| dashboard::build(&lib, &lengths, &choices, settings.play_time, sync::now())))
 }
 
 #[tauri::command]
@@ -538,15 +539,37 @@ async fn refresh_lengths(force: bool) -> Result<Option<Value>, String> {
     .await
 }
 
+/// Saves how many hours a day the user has to play (Plan tab). The window makes the
+/// plan itself, so nothing comes back.
 #[tauri::command]
-async fn set_weekday_max(hours: f64) -> Result<Option<Value>, String> {
+async fn set_play_time(weekday: f64, weekend: f64) -> Result<(), String> {
     background(move || {
-        if !hours.is_finite() || !(0.5..=1000.0).contains(&hours) {
-            return Err("Hours must be between 0.5 and 1000.".into());
+        let play_time = store::PlayTime { weekday, weekend };
+        if !play_time.is_valid() {
+            return Err("Hours per day must be between 0 and 24.".into());
         }
         let mut settings = store::load_settings()?;
-        settings.weekday_max = hours;
-        store::save_settings(&settings)?;
+        settings.play_time = play_time;
+        store::save_settings(&settings)
+    })
+    .await
+}
+
+/// Plan tab: "first" = play this game before the others, "skip" = leave it out of the
+/// plan for now, "" = normal again. Returns the new dashboard.
+#[tauri::command]
+async fn set_plan_choice(appid: u32, choice: String) -> Result<Option<Value>, String> {
+    background(move || {
+        let mut choices = store::load_choices()?;
+        choices.plan_first.remove(&appid);
+        choices.plan_skip.remove(&appid);
+        match choice.as_str() {
+            "first" => { choices.plan_first.insert(appid); }
+            "skip" => { choices.plan_skip.insert(appid); }
+            "" => {}
+            _ => return Err("Unknown plan choice.".into()),
+        }
+        store::save_choices(&choices)?;
         current_dashboard()
     })
     .await

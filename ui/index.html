@@ -188,26 +188,25 @@
 
     <!-- PLAN -->
     <section id="tab-plan" class="tab hidden">
-      <div class="panel plan-settings">
-        <span>Weekday games have at most</span>
-        <input type="number" id="weekdayMax" min="0.5" step="0.5">
-        <span>hours left. Longer games are weekend games.</span>
-      </div>
-      <div class="cols">
-        <div>
-          <div class="section-head"><h2>Weekday games</h2><span class="muted">short, quickest first</span></div>
-          <div class="list" id="weekdayList"></div>
-        </div>
-        <div>
-          <div class="section-head"><h2>Weekend games</h2><span class="muted">longer, quickest first</span></div>
-          <div class="list" id="weekendList"></div>
-        </div>
-      </div>
+      <div class="panel plan-time" id="planTime"></div>
       <div class="section-head">
-        <h2>Add game lengths</h2>
-        <span class="muted">Nobody has a time for these games yet. Add your hours to 100% (the "Completionist" time on HowLongToBeat).</span>
+        <h2>Your week</h2>
+        <span class="muted" id="weekNote"></span>
       </div>
-      <div class="panel flush" id="noLengthList"></div>
+      <div class="week" id="weekStrip"></div>
+      <div class="section-head">
+        <h2>Your road to 100%</h2>
+        <span class="muted">When each game reaches 100% · <b>Play first</b> gives a game half of your time every day, <b>Not now</b> leaves it out</span>
+      </div>
+      <div class="panel flush ov-list" id="planList"></div>
+      <div id="planSkipped"></div>
+      <div id="noLengthBox">
+        <div class="section-head">
+          <h2>Games without a time</h2>
+          <span class="muted" id="noLengthNote"></span>
+        </div>
+        <div class="panel flush" id="noLengthList"></div>
+      </div>
     </section>
 
     <!-- ALL GAMES -->
