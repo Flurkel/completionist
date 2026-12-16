@@ -6,7 +6,9 @@
 //!    typed on steamcommunity.com, never in this app.
 //! 3. After login, Steam sends the browser back to http://127.0.0.1:<port>/callback
 //!    with a signed answer that says which account it is.
-//! 4. We ask Steam if that answer is real (check_authentication). Then we know the SteamID.
+//! 4. Someone asks Steam if that answer is real (check_authentication): the Completionist
+//!    server (which then gives a sign-in token), or this app itself when there is no server.
+//!    Steam answers that question only once per sign-in.
 //!
 //! Note: this only tells us WHO you are. It does not give an API key.
 
@@ -23,9 +25,21 @@ const SELECT: &str = "http://specs.openid.net/auth/2.0/identifier_select";
 const CLAIMED_PREFIX: &str = "https://steamcommunity.com/openid/id/";
 const TIMEOUT: Duration = Duration::from_secs(300);
 
+/// Steam's signed answer after a sign-in (not checked with Steam yet).
+pub struct Answer {
+    /// All the `openid.*` values Steam sent.
+    pub params: Vec<(String, String)>,
+    /// The account it claims to be.
+    pub steam_id: String,
+}
+
 /// Opens the Steam login in the browser (using `open_browser`) and waits for the answer.
-/// Returns the SteamID64 of the account that signed in.
-pub fn sign_in(open_browser: impl FnOnce(&str) -> Result<(), String>) -> Result<String, String> {
+/// `check` makes sure the answer is real (the server, or `check_with_steam`) and returns
+/// the SteamID64. The browser tab shows whether it worked.
+pub fn sign_in(
+    open_browser: impl FnOnce(&str) -> Result<(), String>,
+    mut check: impl FnMut(&Answer) -> Result<String, String>,
+) -> Result<String, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("Could not start sign-in: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let realm = format!("http://127.0.0.1:{port}/");
@@ -53,7 +67,7 @@ pub fn sign_in(open_browser: impl FnOnce(&str) -> Result<(), String>) -> Result<
         }
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Some(result) = handle_connection(stream, &return_to) {
+                if let Some(result) = handle_connection(stream, &return_to, &mut check) {
                     return result;
                 }
             }
@@ -66,7 +80,11 @@ pub fn sign_in(open_browser: impl FnOnce(&str) -> Result<(), String>) -> Result<
 }
 
 /// Returns `None` for requests that are not the Steam answer (like /favicon.ico).
-fn handle_connection(mut stream: TcpStream, return_to: &str) -> Option<Result<String, String>> {
+fn handle_connection(
+    mut stream: TcpStream,
+    return_to: &str,
+    check: &mut impl FnMut(&Answer) -> Result<String, String>,
+) -> Option<Result<String, String>> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut request_line = String::new();
@@ -80,7 +98,7 @@ fn handle_connection(mut stream: TcpStream, return_to: &str) -> Option<Result<St
 
     let url = Url::parse(&format!("http://127.0.0.1{path}")).ok()?;
     let params: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
-    let result = verify(&params, return_to);
+    let result = read_answer(params, return_to).and_then(|answer| check(&answer));
     let page = match &result {
         Ok(_) => "<h2>Signed in!</h2><p>You can close this tab and go back to Completionist.</p>",
         Err(_) => "<h2>Sign-in did not work.</h2><p>Go back to Completionist and try again.</p>",
@@ -102,7 +120,8 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) {
     );
 }
 
-fn verify(params: &[(String, String)], return_to: &str) -> Result<String, String> {
+/// Checks that this is a sign-in answer for this app, and which account it claims.
+fn read_answer(params: Vec<(String, String)>, return_to: &str) -> Result<Answer, String> {
     let get = |key: &str| params.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
 
     if get("openid.mode") != Some("id_res") {
@@ -117,13 +136,14 @@ fn verify(params: &[(String, String)], return_to: &str) -> Result<String, String
         .filter(|id| id.len() == 17 && id.chars().all(|c| c.is_ascii_digit()))
         .ok_or("Steam did not send a valid account id.")?
         .to_string();
+    let params = params.into_iter().filter(|(k, _)| k.starts_with("openid.")).collect();
+    Ok(Answer { params, steam_id })
+}
 
-    // Ask Steam if this answer is really from Steam.
-    let mut check: Vec<(String, String)> = params
-        .iter()
-        .filter(|(k, _)| k.starts_with("openid.") && k != "openid.mode")
-        .cloned()
-        .collect();
+/// Asks Steam if this answer is really from Steam (without the server).
+pub fn check_with_steam(answer: &Answer) -> Result<String, String> {
+    let mut check: Vec<(String, String)> =
+        answer.params.iter().filter(|(k, _)| k != "openid.mode").cloned().collect();
     check.push(("openid.mode".into(), "check_authentication".into()));
     let mut form = Url::parse("http://form/").map_err(|e| e.to_string())?;
     form.query_pairs_mut().extend_pairs(check);
@@ -133,7 +153,7 @@ fn verify(params: &[(String, String)], return_to: &str) -> Result<String, String
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
-    let answer = client
+    let answer_text = client
         .post(STEAM_LOGIN)
         .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body)
@@ -141,8 +161,8 @@ fn verify(params: &[(String, String)], return_to: &str) -> Result<String, String
         .and_then(|r| r.text())
         .map_err(|e| format!("Could not check the sign-in with Steam: {}", e.without_url()))?;
 
-    if answer.lines().any(|line| line.trim() == "is_valid:true") {
-        Ok(steam_id)
+    if answer_text.lines().any(|line| line.trim() == "is_valid:true") {
+        Ok(answer.steam_id.clone())
     } else {
         Err("Steam said this sign-in is not valid. Please try again.".into())
     }

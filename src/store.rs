@@ -331,6 +331,10 @@ pub struct Settings {
     pub profile: String,
     #[serde(default)]
     pub api_key: String,
+    /// Sign-in token for the Completionist server (from "Sign in with Steam").
+    /// With it, no own API key is needed. Secret, like the key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub server_token: String,
     /// Games with at most this many hours left are "weekday games".
     #[serde(default = "default_weekday_max")]
     pub weekday_max: f64,
@@ -364,12 +368,23 @@ pub fn delete_settings() -> Result<(), String> {
     remove_file("settings.json")
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct LengthEntry {
     /// Only here to make the file easy to read; the app id is the real key.
     pub name: String,
     /// Hours to get 100% of the achievements.
     pub hours: f64,
+    /// Where it comes from: "" = you typed it, "players" = median of all players,
+    /// "igdb" = IGDB.com. Only yours are saved in game_lengths.json.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    /// How many players / IGDB votes the number comes from.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub count: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Game lengths, by Steam app id.
@@ -381,4 +396,25 @@ pub fn load_lengths() -> Result<Lengths, String> {
 
 pub fn save_lengths(lengths: &Lengths) -> Result<(), String> {
     write_json("game_lengths.json", lengths)
+}
+
+/// Game lengths from the server (all players + IGDB), saved so they work offline too.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct CommunityLengths {
+    /// Unix seconds of the last update from the server.
+    #[serde(default)]
+    pub fetched_at: u64,
+    #[serde(default)]
+    pub games: BTreeMap<u32, crate::server::GameTimes>,
+    /// Your own times you removed while the server could not be reached.
+    #[serde(default)]
+    pub pending_remove: Vec<u32>,
+}
+
+pub fn load_community_lengths() -> Result<CommunityLengths, String> {
+    Ok(read_json("community_lengths.json")?.unwrap_or_default())
+}
+
+pub fn save_community_lengths(c: &CommunityLengths) -> Result<(), String> {
+    write_json("community_lengths.json", c)
 }

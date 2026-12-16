@@ -18,3 +18,9 @@
 
 # Secret: the key that signs app updates. It lives in %USERPROFILE%\.tauri, never here.
 *.key
+
+# Supabase command-line tool working files (the server code itself IS uploaded)
+/supabase/.temp
+/supabase/.branches
+/supabase/.env
+/data/community_lengths.json

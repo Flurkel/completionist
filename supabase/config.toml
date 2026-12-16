@@ -1,0 +1,13 @@
+# Supabase settings for the Completionist server.
+# The functions check the app's own sign-in token themselves, so Supabase's JWT check is off.
+
+project_id = "completionist"
+
+[functions.login]
+verify_jwt = false
+
+[functions.steam]
+verify_jwt = false
+
+[functions.lengths]
+verify_jwt = false

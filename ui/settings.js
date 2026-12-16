@@ -160,6 +160,16 @@
           <button class="btn small" id="setUpdateBtn">Check for updates</button>
           <span class="muted small" id="setUpdateText"></span>
         </div>
+        <div class="set-steam">
+          <div><b>Steam connection</b> <span class="muted small" id="setSteamText"></span></div>
+          <div class="row">
+            <input type="password" id="setKey" placeholder="Your own Steam API key (optional)" spellcheck="false" autocomplete="off">
+            <button class="btn small" id="setKeySave">Save key</button>
+            <button class="btn small ghost" id="setKeyRemove" hidden>Remove my key</button>
+            <button class="link" id="setKeyPage">Get a key</button>
+          </div>
+          <div class="muted small" id="setKeyMsg"></div>
+        </div>
       </section>
     </div>
     <div class="set-foot">
@@ -310,6 +320,52 @@
       $("setAutostart").checked = info.autostart;
       if (!update_) setUpdateText(`You have version ${version}.`);
     } catch { /* leave the controls as they are */ }
+    loadSteamInfo();
+  }
+
+  // How the app talks to Steam: through the Completionist server, or with your own key.
+  async function loadSteamInfo() {
+    try {
+      const s = await tauri.core.invoke("get_setup");
+      $("setSteamText").textContent = s.ownKey
+        ? "— with your own Steam API key."
+        : s.server
+          ? "— through the Completionist server. No key needed. Add your own key only if the server is busy or down."
+          : "— not set up.";
+      $("setKeyRemove").hidden = !(s.ownKey && s.server);
+      $("setKey").placeholder = s.ownKey ? "Paste a new key to replace yours" : "Your own Steam API key (optional)";
+    } catch { }
+  }
+
+  function setKeyMsg(text, error = false) {
+    $("setKeyMsg").textContent = text;
+    $("setKeyMsg").classList.toggle("error", error);
+  }
+
+  async function onSaveKey() {
+    const key = $("setKey").value.trim();
+    if (!key) { setKeyMsg("Paste your key first.", true); return; }
+    $("setKeySave").disabled = true;
+    setKeyMsg("Checking the key with Steam…");
+    try {
+      const name = await tauri.core.invoke("save_key", { key });
+      $("setKey").value = "";
+      setKeyMsg(`Saved. Steam knows you as ${name}.`);
+      loadSteamInfo();
+    } catch (err) {
+      setKeyMsg(String(err), true);
+    }
+    $("setKeySave").disabled = false;
+  }
+
+  async function onRemoveKey() {
+    try {
+      await tauri.core.invoke("remove_key");
+      setKeyMsg("Your key is removed. The app uses the Completionist server again.");
+      loadSteamInfo();
+    } catch (err) {
+      setKeyMsg(String(err), true);
+    }
   }
 
   async function onAutostart(e) {
@@ -374,6 +430,10 @@
     $("setCompact").addEventListener("change", e => update({ compact: e.target.checked }));
     $("setAutostart").addEventListener("change", onAutostart);
     $("setUpdateBtn").addEventListener("click", onUpdateButton);
+    $("setKeySave").addEventListener("click", onSaveKey);
+    $("setKey").addEventListener("keydown", e => { if (e.key === "Enter") onSaveKey(); });
+    $("setKeyRemove").addEventListener("click", onRemoveKey);
+    $("setKeyPage").addEventListener("click", () => tauri && tauri.core.invoke("open_key_page").catch(() => { }));
     $("setReset").addEventListener("click", () => {
       try { localStorage.removeItem(IMG_KEY); } catch { }
       picture = "";

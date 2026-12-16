@@ -444,7 +444,7 @@ fn set_length(library: &Library, query: &str, hours: f64) -> Result<(), String> 
         lengths.remove(&game.appid);
         println!("Removed the length of {}.", game.name);
     } else {
-        lengths.insert(game.appid, LengthEntry { name: game.name.clone(), hours });
+        lengths.insert(game.appid, LengthEntry { name: game.name.clone(), hours, ..Default::default() });
         print!("Saved: {} takes {hours} hours to 100%.", game.name);
         if game.is_perfect() {
             println!(" You already have 100%!");

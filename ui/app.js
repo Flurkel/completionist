@@ -39,6 +39,8 @@ const ICONS = {
   download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"],
   user: ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"],
   users: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
+  clock: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "M12 6v6l4 2"],
+  key: ["m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4", "m21 2-9.6 9.6", "M7.5 10.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z"],
   shield: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z", "m9 12 2 2 4-4"],
 };
 /** An icon as an <svg> element, sized like the text around it. */
@@ -169,6 +171,9 @@ function renderSetup() {
   $("step2").classList.toggle("complete", setup.hasKey);
   $("step2-todo").hidden = setup.hasKey;
   $("step2-done").hidden = !setup.hasKey;
+  $("step2-done").textContent = setup.server && !setup.ownKey
+    ? "✓ Not needed: the Completionist server reads Steam for you"
+    : "✓ Key saved";
 
   const ready = setup.hasProfile && setup.hasKey;
   $("step3").classList.toggle("locked", !ready);
@@ -179,10 +184,11 @@ $("btnSignIn").onclick = async () => {
   $("btnSignIn").disabled = true;
   $("signInWait").hidden = false;
   try {
-    await call("sign_in");
+    const r = await call("sign_in");
     setup.hasProfile = true;
+    if (r && r.server) { setup.server = true; setup.hasKey = true; }
     renderSetup();
-    toast("Steam account connected!", "ok");
+    toast(r && r.server ? "Signed in! No API key needed." : "Steam account connected!", "ok");
   } catch { /* message already shown */ }
   $("btnSignIn").disabled = false;
   $("signInWait").hidden = true;
@@ -202,6 +208,7 @@ $("btnSaveKey").onclick = async () => {
   try {
     const persona = await call("save_key", { key: $("apiKey").value });
     setup.hasKey = true;
+    setup.ownKey = true;
     renderSetup();
     toast(`Hi ${persona}! Your key works.`, "ok");
   } catch { }
@@ -239,6 +246,7 @@ async function runSync(full, first) {
     setData(d);
     show("main");
     if (first) loadSaved();
+    refreshLengths(first);
   } catch (e) {
     toast(String(e), "error");
     if (first) { renderSetup(); show("setup"); }
@@ -249,6 +257,16 @@ async function runSync(full, first) {
     updateSyncInfo();
   }
 }
+/** Game lengths from the server (all players + IGDB). Quiet: the app works without them. */
+async function refreshLengths(force) {
+  try {
+    const d = await invoke("refresh_lengths", { force });
+    if (d) setData(d);
+  } catch (e) {
+    if (force) toast(String(e), "error");
+  }
+}
+
 function updateSyncInfo() {
   if (!syncing && D) $("syncInfo").textContent = "Updated " + ago(D.syncedAt);
 }
@@ -550,7 +568,43 @@ function planItem(g) {
       el("div", { className: "meta", textContent: `${pct(g.pct)} done · ${left} achievement${left === 1 ? "" : "s"} left` }),
       bar(g.pct),
       leftBadge(g)),
-    el("div", { className: "hours" }, "~" + fmtH(g.left), el("small", { textContent: `of ${fmtH(g.length)}` })));
+    el("div", { className: "hours", title: lengthSourceText(g) },
+      "~" + fmtH(g.left), el("small", { textContent: `of ${fmtH(g.length)}` }),
+      g.lengthSource ? el("small", { className: "len-src", textContent: g.lengthSource === "igdb" ? "IGDB" : "players" }) : null));
+}
+
+/** Where a game's length comes from, in words. */
+function lengthSourceText(g) {
+  if (g.length == null) return "";
+  if (g.lengthSource === "players") return `${fmtH(g.length)} to 100%: the middle of what ${g.lengthCount} player${g.lengthCount === 1 ? "" : "s"} filled in`;
+  if (g.lengthSource === "igdb") return `${fmtH(g.length)} to 100%: from IGDB.com${g.lengthCount ? ` (${g.lengthCount} votes)` : ""}`;
+  return `${fmtH(g.length)} to 100%: your own time`;
+}
+
+/** The "How long to 100%" box in the game window: you, other players and IGDB. */
+function lengthBox(g) {
+  const t = g.times || {};
+  if (!t.server) return null; // without the server only your own time exists (field below)
+  const h = m => m ? fmtH(Math.round(m / 6) / 10) : null;
+  const rows = [];
+  const p = t.players;
+  if (p && p.full) rows.push(el("div", {}, el("b", { textContent: h(p.full) }),
+    ` to 100%: the middle of ${p.fullCount} player${p.fullCount === 1 ? "" : "s"}`));
+  const i = t.igdb;
+  if (i && (i.main || i.extras || i.full)) {
+    const parts = [];
+    if (i.main) parts.push(`story ${h(i.main)}`);
+    if (i.extras) parts.push(`story + extras ${h(i.extras)}`);
+    if (i.full) parts.push(`100% ${h(i.full)}`);
+    rows.push(el("div", {}, "IGDB.com: ", parts.join(" · "), i.votes ? el("span", { className: "muted", textContent: ` (${i.votes} votes)` }) : null));
+  }
+  if (!rows.length) rows.push(el("div", { className: "muted", textContent: "Nobody filled in a time for this game yet. Got 100%? Share your time below." }));
+  const used = g.length != null
+    ? el("div", { className: "muted small", textContent: t.mine != null ? "Your plan uses your own time." : `Your plan uses ${fmtH(g.length)} (${g.lengthSource === "igdb" ? "IGDB" : "players"}). Fill in your own time to change it.` })
+    : null;
+  return el("div", { className: "len-box" },
+    el("div", { className: "len-head" }, uiIcon("clock"), el("b", { textContent: "How long to 100%" })),
+    ...rows, used);
 }
 
 function fillList(box, list, emptyText) {
@@ -667,7 +721,9 @@ function renderGame(g, fresh) {
   $("dlgBanner").style.backgroundImage = `url(${JSON.stringify(gameImg(g))})`;
   const pctNow = g.total ? g.unlocked / g.total : 0;
 
-  const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: g.length ?? "" });
+  // Your own time only (the players' / IGDB numbers are shown in the box above it).
+  const own = g.times ? g.times.mine : g.length;
+  const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: own ?? "" });
   const saveLength = async () => {
     const h = parseFloat(input.value || "0");
     if (!(h >= 0)) return;
@@ -688,8 +744,9 @@ function renderGame(g, fresh) {
       el("span", {}, "Last played ", el("b", { textContent: dateStr(g.lastPlayed) }))),
     g.total ? bar(pctNow, g.unlocked === g.total ? "gold big" : "big") : null,
     difficultyBox(g),
+    lengthBox(g),
     el("div", { className: "dlg-actions" },
-      el("span", { className: "muted", textContent: "Hours to 100%:" }), input,
+      el("span", { className: "muted", textContent: g.times && g.times.server ? "Your hours to 100%:" : "Hours to 100%:" }), input,
       el("button", { className: "btn small", textContent: "Save", onclick: saveLength }),
       el("button", { className: "link", textContent: "Look up", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
       el("span", { className: "sep" }),

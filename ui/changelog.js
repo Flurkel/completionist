@@ -9,6 +9,17 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.4.0-beta.3",
+    date: "2026-12-16",
+    title: "Getting ready for the Completionist server",
+    changes: [
+      { id: "steam-connection", type: "new", title: "Steam connection in Settings",
+        text: "Settings → App now shows how the app talks to Steam. You can paste a new Steam API key there, without signing out. Soon the app gets its own server, and then new players won't need a key at all; this is where you can still use your own key as a backup.",
+        tour: { target: "#btnSettings" } },
+      { id: "server-later", type: "problem", title: "The server is not on yet",
+        text: "The code for the server (sign in with Steam only, shared game lengths from players and IGDB) is in this version, but switched off until the server is online. Nothing changes for you yet." },
+    ],
+  },  {
     version: "0.4.0-beta.2",
     date: "2026-12-16",
     title: "New Friends tab and profile pages",

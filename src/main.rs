@@ -11,7 +11,7 @@ use steam_tracker::steam::Steam;
 use steam_tracker::release::{self, Feedback, Role, TesterList};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
 use steam_tracker::sync::{self, SyncEvent};
-use steam_tracker::{dashboard, friends, openid, profile, suggest, together};
+use steam_tracker::{dashboard, friends, openid, profile, server, suggest, together};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -53,6 +53,8 @@ fn main() {
             get_dashboard,
             get_game,
             set_length,
+            refresh_lengths,
+            remove_key,
             set_weekday_max,
             open_store_page,
             open_guides_page,
@@ -121,18 +123,23 @@ fn open_search(base: &str, param: &str, query: &str) -> Result<(), String> {
 /// The Steam connection and your SteamID, for features that need the internet.
 fn steam_and_library() -> Result<(Steam, Library), String> {
     let settings = store::load_settings()?;
-    if settings.api_key.is_empty() {
-        return Err("Finish the setup first.".into());
-    }
+    let steam = server::steam_for(&settings)?;
     let library = store::load_library()?.ok_or("Load your games first.")?;
-    Ok((Steam::new(settings.api_key)?, library))
+    Ok((steam, library))
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Setup {
     has_profile: bool,
+    /// Can talk to Steam: your own key, or signed in to the server.
     has_key: bool,
+    /// Your own Steam API key is saved.
+    own_key: bool,
+    /// Signed in to the Completionist server.
+    server: bool,
+    /// This version of the app has a server at all.
+    server_available: bool,
     has_library: bool,
     persona: String,
     avatar: String,
@@ -145,7 +152,10 @@ async fn get_setup() -> Result<Setup, String> {
         let library = store::load_library()?;
         Ok(Setup {
             has_profile: !settings.profile.is_empty(),
-            has_key: !settings.api_key.is_empty(),
+            has_key: server::ready(&settings),
+            own_key: !settings.api_key.is_empty(),
+            server: server::enabled() && !settings.server_token.is_empty(),
+            server_available: server::enabled(),
             has_library: library.is_some(),
             persona: library.as_ref().map(|l| l.persona.clone()).unwrap_or_default(),
             avatar: library.map(|l| l.avatar).unwrap_or_default(),
@@ -154,14 +164,30 @@ async fn get_setup() -> Result<Setup, String> {
     .await
 }
 
+/// "Sign in with Steam". With the server, this is all a user needs (no API key).
+/// Returns whether the server sign-in worked.
 #[tauri::command]
-async fn sign_in() -> Result<String, String> {
+async fn sign_in() -> Result<Value, String> {
     background(|| {
-        let steam_id = openid::sign_in(open_in_browser)?;
+        let mut token = None;
+        let steam_id = openid::sign_in(open_in_browser, |answer| {
+            match server::login(&answer.params) {
+                Ok(session) => {
+                    token = Some(session.token);
+                    return Ok(session.steam_id);
+                }
+                Err(server::LoginError::Refused(message)) => return Err(message),
+                Err(server::LoginError::Unreachable(_)) => {} // no server: check it ourselves
+            }
+            openid::check_with_steam(answer)
+        })?;
         let mut settings = store::load_settings()?;
         settings.profile = steam_id.clone();
+        if let Some(token) = &token {
+            settings.server_token = token.clone();
+        }
         store::save_settings(&settings)?;
-        Ok(steam_id)
+        Ok(json!({ "steamId": steam_id, "server": token.is_some() }))
     })
     .await
 }
@@ -254,6 +280,21 @@ async fn save_key(key: String) -> Result<String, String> {
     .await
 }
 
+/// Forgets your own Steam API key (only when you are signed in to the server,
+/// so the app can still reach Steam).
+#[tauri::command]
+async fn remove_key() -> Result<(), String> {
+    background(|| {
+        let mut settings = store::load_settings()?;
+        if !server::enabled() || settings.server_token.is_empty() {
+            return Err("Without your key the app can't reach Steam. Sign in with Steam to use the server first.".into());
+        }
+        settings.api_key.clear();
+        store::save_settings(&settings)
+    })
+    .await
+}
+
 /// Downloads everything from Steam. Sends "sync-event" messages to the window while it works.
 #[tauri::command]
 async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
@@ -262,10 +303,10 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
     }
     let result = background(move || {
         let settings = store::load_settings()?;
-        if settings.profile.is_empty() || settings.api_key.is_empty() {
+        if settings.profile.is_empty() {
             return Err("Finish the setup first.".into());
         }
-        let steam = Steam::new(settings.api_key.clone())?;
+        let steam = server::steam_for(&settings)?;
         let summary = sync::run(&steam, &settings.profile, full, &mut |event| {
             let payload = match event {
                 SyncEvent::Status(text) => json!({ "status": text }),
@@ -276,7 +317,7 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
         let choices = store::load_choices()?;
         let mut library = summary.library;
         store::apply_choices(&mut library, &choices);
-        let mut data = dashboard::build(&library, &store::load_lengths()?, &choices, settings.weekday_max, sync::now());
+        let mut data = dashboard::build(&library, &all_lengths()?, &choices, settings.weekday_max, sync::now());
         data["syncInfo"] = json!({
             "privateLeftOut": summary.private_left_out,
             "failed": summary.failed,
@@ -288,9 +329,16 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
     result
 }
 
+/// Your own game lengths plus the server's (players + IGDB) for the other games.
+fn all_lengths() -> Result<store::Lengths, String> {
+    let own = store::load_lengths()?;
+    let community = store::load_community_lengths().unwrap_or_default();
+    Ok(server::merged_lengths(&own, &community))
+}
+
 fn current_dashboard() -> Result<Option<Value>, String> {
     let settings = store::load_settings()?;
-    let lengths = store::load_lengths().unwrap_or_default();
+    let lengths = all_lengths().unwrap_or_default();
     let choices = store::load_choices()?;
     Ok(store::load_library()?
         .map(|lib| dashboard::build(&lib, &lengths, &choices, settings.weekday_max, sync::now())))
@@ -308,10 +356,23 @@ async fn get_game(appid: u32) -> Result<Value, String> {
 
 fn game_json(appid: u32) -> Result<Value, String> {
     let library = store::require_library()?;
-    dashboard::game_detail(&library, &store::load_lengths()?, appid).ok_or_else(|| "Game not found.".into())
+    let own = store::load_lengths()?;
+    let community = store::load_community_lengths().unwrap_or_default();
+    let mut row = dashboard::game_detail(&library, &server::merged_lengths(&own, &community), appid)
+        .ok_or("Game not found.")?;
+    // Everything known about the length, for the box in the game window.
+    let times = community.games.get(&appid);
+    row["times"] = json!({
+        "server": server::enabled() && !store::load_settings()?.server_token.is_empty(),
+        "mine": own.get(&appid).map(|l| l.hours),
+        "players": times.and_then(|t| t.players.clone()),
+        "igdb": times.and_then(|t| t.igdb.clone()),
+    });
+    Ok(row)
 }
 
-/// Saves how many hours a game takes to 100% (0 = remove). Returns the new dashboard.
+/// Saves how many hours a game takes to 100% (0 = remove), and shares it with the server.
+/// Returns the new dashboard.
 #[tauri::command]
 async fn set_length(appid: u32, hours: f64) -> Result<Option<Value>, String> {
     background(move || {
@@ -324,9 +385,42 @@ async fn set_length(appid: u32, hours: f64) -> Result<Option<Value>, String> {
         if hours == 0.0 {
             lengths.remove(&appid);
         } else {
-            lengths.insert(appid, LengthEntry { name: game.name.clone(), hours });
+            lengths.insert(appid, LengthEntry { name: game.name.clone(), hours, ..Default::default() });
         }
         store::save_lengths(&lengths)?;
+        let settings = store::load_settings()?;
+        if server::enabled() && !settings.server_token.is_empty() {
+            let mut community = store::load_community_lengths().unwrap_or_default();
+            // Not reachable now? Then it goes with the next refresh.
+            let _ = server::push_length(&settings.server_token, appid, hours, &mut community);
+            store::save_community_lengths(&community)?;
+        }
+        current_dashboard()
+    })
+    .await
+}
+
+/// Gets the newest game lengths from the server (all players + IGDB) and shares yours.
+/// Without `force` it does nothing when the last update is less than 6 hours old.
+/// Returns the new dashboard, or None when nothing was done.
+#[tauri::command]
+async fn refresh_lengths(force: bool) -> Result<Option<Value>, String> {
+    background(move || {
+        let settings = store::load_settings()?;
+        if !server::enabled() || settings.server_token.is_empty() {
+            return Ok(None);
+        }
+        let Some(library) = store::load_library()? else { return Ok(None) };
+        let mut community = store::load_community_lengths().unwrap_or_default();
+        let now = sync::now();
+        if !force && now.saturating_sub(community.fetched_at) < 6 * 3600 {
+            return Ok(None);
+        }
+        let mut own = store::load_lengths()?;
+        if server::refresh_lengths(&settings.server_token, &library, &mut own, &mut community, now)? {
+            store::save_lengths(&own)?;
+        }
+        store::save_community_lengths(&community)?;
         current_dashboard()
     })
     .await

@@ -13,8 +13,17 @@ const API: &str = "https://api.steampowered.com";
 
 pub struct Steam {
     http: Client,
+    /// Your own Steam API key (empty when the server is used).
     key: String,
+    /// The Completionist server and your sign-in token: the server adds its own key.
+    server: Option<(String, String)>,
 }
+
+/// Steam calls that work without any key: these never go through the server.
+const NO_KEY_NEEDED: [&str; 2] = [
+    "/IStoreBrowseService/GetItems/v1/",
+    "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
+];
 
 #[derive(Deserialize, Debug)]
 pub struct OwnedGame {
@@ -62,32 +71,63 @@ pub enum PlayerAchievements {
 }
 
 impl Steam {
-    pub fn new(key: String) -> Result<Self, String> {
-        let http = Client::builder()
+    fn client() -> Result<Client, String> {
+        Client::builder()
             .timeout(Duration::from_secs(30))
             .user_agent("steam-tracker/0.1")
             .build()
-            .map_err(|e| format!("Could not start the web client: {e}"))?;
-        Ok(Self { http, key })
+            .map_err(|e| format!("Could not start the web client: {e}"))
+    }
+
+    /// Talks to Steam directly with your own API key.
+    pub fn new(key: String) -> Result<Self, String> {
+        Ok(Self { http: Self::client()?, key, server: None })
+    }
+
+    /// Talks to Steam through the Completionist server (`base` = server address,
+    /// `token` = your sign-in token). You need no key of your own.
+    pub fn via_server(base: String, token: String) -> Result<Self, String> {
+        Ok(Self { http: Self::client()?, key: String::new(), server: Some((base, token)) })
+    }
+
+    /// True when the server is used (no own key).
+    pub fn uses_server(&self) -> bool {
+        self.server.is_some()
     }
 
     /// Does a GET request. Tries again a few times when Steam is busy.
     /// Errors never contain the URL, because the URL contains the API key.
     fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<(StatusCode, String), String> {
-        let mut all = vec![("key", self.key.as_str())];
-        all.extend_from_slice(params);
-        let url = Url::parse_with_params(&format!("{API}{path}"), &all).map_err(|e| e.to_string())?;
+        let (url, token) = match &self.server {
+            Some((base, token)) if !NO_KEY_NEEDED.contains(&path) => {
+                let mut all = vec![("path", path)];
+                all.extend_from_slice(params);
+                (Url::parse_with_params(&format!("{base}/steam"), &all).map_err(|e| e.to_string())?, Some(token))
+            }
+            Some(_) => (Url::parse_with_params(&format!("{API}{path}"), params).map_err(|e| e.to_string())?, None),
+            None => {
+                let mut all = vec![("key", self.key.as_str())];
+                all.extend_from_slice(params);
+                (Url::parse_with_params(&format!("{API}{path}"), &all).map_err(|e| e.to_string())?, None)
+            }
+        };
 
         let mut wait = Duration::from_secs(2);
         let mut attempt = 0;
         loop {
             attempt += 1;
             let last_try = attempt >= 4;
-            match self.http.get(url.clone()).send() {
+            let mut request = self.http.get(url.clone());
+            if let Some(token) = token {
+                request = request.bearer_auth(token);
+            }
+            match request.send() {
                 Ok(resp) => {
                     let status = resp.status();
+                    let from_server = resp.headers().contains_key("x-completionist-error");
                     let busy = status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
-                    if busy && !last_try {
+                    // The server's own "no" (signed out, daily limit) won't change by trying again.
+                    if busy && !last_try && !(from_server && status == StatusCode::TOO_MANY_REQUESTS) {
                         sleep(wait);
                         wait *= 2;
                         continue;
@@ -95,6 +135,9 @@ impl Steam {
                     let body = resp.text().map_err(|e| {
                         format!("Could not read the answer from Steam: {}", e.without_url())
                     })?;
+                    if let Some(message) = crate::server::server_error(status, from_server, &body) {
+                        return Err(message);
+                    }
                     return Ok((status, body));
                 }
                 Err(_) if !last_try => {
@@ -109,7 +152,9 @@ impl Steam {
     fn get_json<T: DeserializeOwned>(&self, path: &str, params: &[(&str, &str)], what: &str) -> Result<T, String> {
         let (status, body) = self.get(path, params)?;
         serde_json::from_str(&body).map_err(|_| {
-            if status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED {
+            if (status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED) && self.server.is_some() {
+                format!("Steam refused to give {what} ({status}).")
+            } else if status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED {
                 format!("Steam refused to give {what} ({status}). Check that your Steam API key is correct.")
             } else {
                 format!("Steam gave an unexpected answer for {what} ({status}).")

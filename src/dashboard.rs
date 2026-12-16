@@ -89,7 +89,8 @@ pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, weekday_ma
 }
 
 fn game_row(g: &Game, lengths: &Lengths) -> Value {
-    let length = lengths.get(&g.appid).map(|l| l.hours);
+    let entry = lengths.get(&g.appid);
+    let length = entry.map(|l| l.hours);
     json!({
         "id": g.appid,
         "name": g.name,
@@ -107,6 +108,9 @@ fn game_row(g: &Game, lengths: &Lengths) -> Value {
         "difficultyLeft": if g.is_perfect() { None } else { stats::difficulty_left(g) },
         "rarest": g.rarest(),
         "length": length,
+        // "" = you typed it, "players" = median of all players, "igdb" = IGDB.com
+        "lengthSource": entry.map(|l| l.source.as_str()).unwrap_or(""),
+        "lengthCount": entry.map(|l| l.count).unwrap_or(0),
         "left": length
             .filter(|_| g.has_achievements() && !g.is_perfect())
             .map(|h| stats::remaining_hours(g, h)),
