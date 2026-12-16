@@ -56,6 +56,9 @@ fn main() {
             refresh_lengths,
             remove_key,
             connect_server,
+            accept_terms,
+            my_server_data,
+            delete_server_data,
             set_weekday_max,
             open_store_page,
             open_guides_page,
@@ -63,6 +66,7 @@ fn main() {
             open_length_lookup,
             open_profile,
             open_privacy_page,
+            open_help_page,
             set_hidden,
             set_impossible,
             add_goal,
@@ -142,6 +146,8 @@ struct Setup {
     /// This version of the app has a server at all.
     server_available: bool,
     has_library: bool,
+    /// Accepted the current terms + privacy text.
+    terms_accepted: bool,
     persona: String,
     avatar: String,
 }
@@ -158,6 +164,7 @@ async fn get_setup() -> Result<Setup, String> {
             server: server::enabled() && !settings.server_token.is_empty(),
             server_available: server::enabled(),
             has_library: library.is_some(),
+            terms_accepted: settings.terms_accepted == server::TERMS_VERSION,
             persona: library.as_ref().map(|l| l.persona.clone()).unwrap_or_default(),
             avatar: library.map(|l| l.avatar).unwrap_or_default(),
         })
@@ -170,6 +177,7 @@ async fn get_setup() -> Result<Setup, String> {
 #[tauri::command]
 async fn sign_in() -> Result<Value, String> {
     background(|| {
+        check_terms()?;
         let mut token = None;
         let steam_id = openid::sign_in(open_in_browser, |answer| {
             match server::login(&answer.params) {
@@ -202,6 +210,7 @@ async fn connect_server() -> Result<(), String> {
         if !server::enabled() {
             return Err("This version of the app has no server.".into());
         }
+        check_terms()?;
         let mut token = None;
         let steam_id = openid::sign_in(open_in_browser, |answer| match server::login(&answer.params) {
             Ok(session) => {
@@ -232,10 +241,64 @@ async fn connect_server() -> Result<(), String> {
     .await
 }
 
+/// Accepting the terms + privacy text must come before signing in.
+fn check_terms() -> Result<(), String> {
+    if store::load_settings()?.terms_accepted == server::TERMS_VERSION {
+        Ok(())
+    } else {
+        Err("Please accept the terms and privacy rules first.".into())
+    }
+}
+
+/// Saves that the user accepted the current terms + privacy text.
+#[tauri::command]
+async fn accept_terms() -> Result<(), String> {
+    background(|| {
+        let mut settings = store::load_settings()?;
+        settings.terms_accepted = server::TERMS_VERSION.to_string();
+        store::save_settings(&settings)
+    })
+    .await
+}
+
+fn server_token() -> Result<String, String> {
+    let settings = store::load_settings()?;
+    if !server::enabled() || settings.server_token.is_empty() {
+        return Err("You are not signed in to the Completionist server, so it has no data about you.".into());
+    }
+    Ok(settings.server_token)
+}
+
+/// Everything the Completionist server has stored about you.
+#[tauri::command]
+async fn my_server_data() -> Result<Value, String> {
+    background(|| server::my_data(&server_token()?)).await
+}
+
+/// Deletes your account and game times on the server. With your own API key the app keeps
+/// working (it talks to Steam directly); without one, the app signs out.
+/// Returns true when the app signed out.
+#[tauri::command]
+async fn delete_server_data() -> Result<bool, String> {
+    background(|| {
+        server::delete_account(&server_token()?)?;
+        let mut settings = store::load_settings()?;
+        settings.server_token.clear();
+        if settings.api_key.is_empty() {
+            sign_out_now()?;
+            return Ok(true);
+        }
+        store::save_settings(&settings)?;
+        Ok(false)
+    })
+    .await
+}
+
 /// Backup for "Sign in with Steam": paste a profile link instead.
 #[tauri::command]
 async fn use_profile_link(link: String) -> Result<(), String> {
     background(move || {
+        check_terms()?;
         let link = link.trim().to_string();
         if !link.contains("steamcommunity.com/") && !(link.len() == 17 && link.chars().all(|c| c.is_ascii_digit())) {
             return Err("Paste a link like https://steamcommunity.com/id/yourname".into());
@@ -285,6 +348,15 @@ fn open_profile(steam_id: String) -> Result<(), String> {
         return Err("Not a SteamID.".into());
     }
     open_in_browser(&format!("https://steamcommunity.com/profiles/{steam_id}"))
+}
+
+/// A page of the app's GitHub project: "" (home), "issues" (questions) or "releases".
+#[tauri::command]
+fn open_help_page(page: String) -> Result<(), String> {
+    if !["", "issues", "releases"].contains(&page.as_str()) {
+        return Err("Unknown page.".into());
+    }
+    open_in_browser(&format!("https://github.com/{}/{page}", release::REPO))
 }
 
 /// Steam's privacy settings page (to make the friends list public).
@@ -956,12 +1028,14 @@ fn open_testers_page() -> Result<(), String> {
 /// Game lengths and your choices (hidden games, goals) are kept.
 #[tauri::command]
 async fn sign_out() -> Result<(), String> {
-    background(|| {
-        store::delete_settings()?;
-        store::delete_library()?;
-        friends::delete()?;
-        profile::delete_all()?;
-        store::remove_data("suggestions.json")
-    })
-    .await
+    background(sign_out_now).await
+}
+
+fn sign_out_now() -> Result<(), String> {
+    store::delete_settings()?;
+    store::delete_library()?;
+    friends::delete()?;
+    profile::delete_all()?;
+    store::remove_data("suggestions.json")?;
+    store::remove_data("community_lengths.json")
 }

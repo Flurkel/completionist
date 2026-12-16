@@ -25,6 +25,9 @@
         <h3>Connect your Steam account</h3>
         <div id="step1-todo">
           <p class="muted">You log in on Steam's own website. This app never sees your password.</p>
+          <label class="terms-check"><input type="checkbox" id="termsCheck">
+            <span>I agree to the <button class="link" id="btnTermsLink" type="button">terms of use</button>
+            and the <button class="link" id="btnPrivacyLink" type="button">privacy rules</button>.</span></label>
           <button class="btn steam" id="btnSignIn">Sign in with Steam</button>
           <p class="muted small" id="signInWait" hidden>Finish signing in, in your browser… then come back here.</p>
           <button class="link" id="btnShowLink">Or paste your profile link instead</button>
@@ -67,6 +70,7 @@
         <button class="btn primary" id="btnFirstSync" disabled>Load my games</button>
       </div>
     </div>
+    <p class="setup-foot muted"><button class="link" id="btnLegalSetup" type="button">Privacy &amp; terms</button></p>
   </div>
 </div>
 
@@ -111,6 +115,7 @@
         <button id="btnAdmin" hidden><span data-icon="shield"></span> Admin panel</button>
         <button id="btnWhatsNew">What's new</button>
         <button id="btnSettingsMenu">Settings</button>
+        <button id="btnLegal"><span data-icon="lock"></span> Privacy &amp; terms</button>
         <button id="btnFullSync">Reload all games</button>
         <button id="btnSignOut">Sign out</button>
       </div>
@@ -449,6 +454,7 @@
 <div id="toast" class="toast" hidden></div>
 <div id="hoverCard" class="hover-card" hidden></div>
 
+<script src="legal.js"></script>
 <script src="app.js"></script>
 <script src="changelog.js"></script>
 <script src="beta.js"></script>

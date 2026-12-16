@@ -341,6 +341,9 @@ pub struct Settings {
     /// Which versions to update to: "stable" (everyone) or "beta" (testers only).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub channel: String,
+    /// Which version of the terms + privacy text this user accepted (empty = none yet).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub terms_accepted: String,
 }
 
 impl Settings {

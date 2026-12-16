@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Privacy and your data
+    url: https://github.com/Flurkel/completionist/blob/main/PRIVACY.md
+    about: What the app saves, and how to see or delete your server data (in the app, profile menu, Privacy & terms).

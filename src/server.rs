@@ -117,6 +117,44 @@ pub fn login(params: &[(String, String)]) -> Result<Session, LoginError> {
     Ok(Session { steam_id: a.steam_id, token: a.token })
 }
 
+// ---------- Your account ----------
+
+/// The version of the terms and privacy text (ui/legal.js). Raise it when they change a lot:
+/// then everyone is asked to accept again.
+pub const TERMS_VERSION: &str = "1";
+
+/// Sends an account request (GET = show my data, DELETE = delete it).
+fn account_request(token: &str, delete: bool) -> Result<serde_json::Value, String> {
+    let base = base().ok_or("There is no server.")?;
+    let http = client()?;
+    let request = if delete { http.delete(format!("{base}/account")) } else { http.get(format!("{base}/account")) };
+    let resp = request
+        .bearer_auth(token)
+        .send()
+        .map_err(|e| format!("Could not reach the server: {}", e.without_url()))?;
+    let (status, has_header, body) = read(resp)?;
+    if let Some(message) = server_error(status, has_header, &body) {
+        return Err(message);
+    }
+    if status == StatusCode::NOT_FOUND {
+        return Err("The server can't do this yet. Try again after the next update, or ask on the GitHub page.".into());
+    }
+    if !status.is_success() {
+        return Err(format!("The server answered {status}."));
+    }
+    serde_json::from_str(&body).map_err(|_| "The server gave an unexpected answer.".into())
+}
+
+/// Everything the server has stored about you.
+pub fn my_data(token: &str) -> Result<serde_json::Value, String> {
+    account_request(token, false)
+}
+
+/// Deletes your account and your game times on the server.
+pub fn delete_account(token: &str) -> Result<(), String> {
+    account_request(token, true).map(|_| ())
+}
+
 // ---------- Game lengths ----------
 
 /// Times in minutes (None = nobody filled it in).
@@ -319,6 +357,17 @@ mod tests {
         assert_eq!(all[&10].hours, 4.0);
         assert_eq!(all[&10].source, "");
         assert_eq!((all[&20].hours, all[&20].source.as_str()), (2.0, "igdb"));
+    }
+
+    #[test]
+    fn terms_start_unaccepted() {
+        // settings.json from before the terms existed: not accepted yet, so the app asks once.
+        let s: Settings = serde_json::from_str(r#"{"profile":"76561198000000000","api_key":"","weekday_max":8.0}"#).unwrap();
+        assert_ne!(s.terms_accepted, TERMS_VERSION);
+        assert!(!serde_json::to_string(&s).unwrap().contains("terms_accepted"));
+        let s = Settings { terms_accepted: TERMS_VERSION.into(), ..s };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.terms_accepted, TERMS_VERSION);
     }
 
     #[test]

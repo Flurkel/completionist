@@ -52,14 +52,20 @@
   }
 
   /** Opens "What's new" by itself once after an update (and for testers on a new version). */
-  function autoOpenNews() {
+  async function autoOpenNews() {
     if (!info) return;
     let seen = null;
     try { seen = localStorage.getItem(SEEN_KEY); } catch { }
     if (seen === info.version) return;
-    try { localStorage.setItem(SEEN_KEY, info.version); } catch { }
     const hasNotes = LOG.some(v => v.version === info.version);
-    if (hasNotes && (seen || isTester(info.role))) openNews(info.version);
+    if (!hasNotes || !(seen || isTester(info.role))) {
+      try { localStorage.setItem(SEEN_KEY, info.version); } catch { }
+      return;
+    }
+    // First the "I agree" window (ui/legal.js), if it is still open.
+    if (window.Legal) await window.Legal.afterTerms();
+    try { localStorage.setItem(SEEN_KEY, info.version); } catch { }
+    openNews(info.version);
   }
 
   // ---------- Update button in the top bar ----------

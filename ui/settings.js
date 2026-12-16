@@ -366,6 +366,11 @@
   }
 
   async function onConnectServer() {
+    // The terms must be accepted before signing in (ui/legal.js).
+    try {
+      const s = await tauri.core.invoke("get_setup");
+      if (!s.termsAccepted && window.Legal && !(await window.Legal.gate())) return;
+    } catch { }
     $("setServerConnect").disabled = true;
     setKeyMsg("Sign in through Steam in your browser, then come back here.");
     try {

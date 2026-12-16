@@ -40,6 +40,7 @@ const ICONS = {
   user: ["M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", "M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"],
   users: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
   clock: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "M12 6v6l4 2"],
+  lock: ["M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z", "M7 11V7a5 5 0 0 1 10 0v4"],
   key: ["m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4", "m21 2-9.6 9.6", "M7.5 10.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z"],
   shield: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z", "m9 12 2 2 4-4"],
 };
@@ -147,6 +148,8 @@ async function start() {
     s = { hasProfile: false, hasKey: false, hasLibrary: false };
   }
   setup = s;
+  // Set up before the terms existed: ask once (legal.js).
+  const askTerms = () => { if (s.hasProfile && !s.termsAccepted) window.Legal.gate().then(ok => { if (ok) setup.termsAccepted = true; }); };
   if (s.hasProfile && s.hasKey && s.hasLibrary) {
     const d = await call("get_dashboard");
     if (d) {
@@ -154,11 +157,13 @@ async function start() {
       show("main");
       loadSaved();
       runSync(false, false); // load new achievements in the background
+      askTerms();
       return;
     }
   }
   renderSetup();
   show("setup");
+  askTerms();
 }
 
 // ---------- Setup screen ----------
@@ -166,6 +171,10 @@ function renderSetup() {
   $("step1").classList.toggle("complete", setup.hasProfile);
   $("step1-todo").hidden = setup.hasProfile;
   $("step1-done").hidden = !setup.hasProfile;
+  // Signing in needs "I agree" first.
+  $("termsCheck").checked = !!setup.termsAccepted;
+  $("btnSignIn").disabled = !setup.termsAccepted;
+  $("btnSaveLink").disabled = !setup.termsAccepted;
 
   $("step2").classList.toggle("locked", !setup.hasProfile);
   $("step2").classList.toggle("complete", setup.hasKey);
@@ -190,9 +199,25 @@ $("btnSignIn").onclick = async () => {
     renderSetup();
     toast(r && r.server ? "Signed in! No API key needed." : "Steam account connected!", "ok");
   } catch { /* message already shown */ }
-  $("btnSignIn").disabled = false;
+  $("btnSignIn").disabled = !setup.termsAccepted;
   $("signInWait").hidden = true;
 };
+$("termsCheck").onchange = async e => {
+  if (e.target.checked) {
+    try {
+      await call("accept_terms");
+      setup.termsAccepted = true;
+    } catch {
+      e.target.checked = false;
+    }
+  } else {
+    setup.termsAccepted = false; // only on this screen: sign-in buttons wait for the tick again
+  }
+  renderSetup();
+};
+$("btnTermsLink").onclick = e => { e.preventDefault(); window.Legal.open("terms"); };
+$("btnPrivacyLink").onclick = e => { e.preventDefault(); window.Legal.open("privacy"); };
+$("btnLegalSetup").onclick = () => window.Legal.open("privacy");
 $("btnShowLink").onclick = () => { $("linkRow").hidden = false; $("profileLink").focus(); };
 $("btnSaveLink").onclick = async () => {
   try {
@@ -1609,8 +1634,13 @@ $("profileBtn").onclick = e => {
 };
 document.addEventListener("click", () => $("profileBtn").classList.remove("open"));
 $("btnFullSync").onclick = () => runSync(true, false);
-$("btnSignOut").onclick = async () => {
-  if (!confirm("Sign out? This removes your account, key and downloaded games from this computer.")) return;
+$("btnLegal").onclick = () => window.Legal.open("privacy");
+$("btnSignOut").onclick = () => signOutApp(true);
+
+/** Signs out and goes back to the setup screen. `ask`: confirm first.
+ *  Also used by legal.js (after "No thanks" or after deleting your server data). */
+async function signOutApp(ask) {
+  if (ask && !confirm("Sign out? This removes your account, key and downloaded games from this computer.")) return;
   try {
     await call("sign_out");
     D = null;
@@ -1620,11 +1650,11 @@ $("btnSignOut").onclick = async () => {
     renderDiscover();
     if (window.Look) window.Look.onData(null); // forget the old account's background picture
     document.dispatchEvent(new Event("app-signout"));
-    setup = { hasProfile: false, hasKey: false };
+    setup = { hasProfile: false, hasKey: false, termsAccepted: false };
     $("apiKey").value = "";
     renderSetup();
     show("setup");
   } catch { }
-};
+}
 
 start();

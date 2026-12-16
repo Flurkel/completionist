@@ -9,6 +9,25 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.4.0-beta.4",
+    date: "2026-12-16",
+    title: "Privacy and terms",
+    changes: [
+      { id: "privacy-page", type: "new", title: "Privacy & terms page",
+        text: "The profile menu has a new item \"Privacy & terms\". It explains in simple words what the app saves on your computer, what the server keeps (only your SteamID, name, picture, the game times you type in and a daily request count), and what it never does.",
+        tour: { menu: true, target: "#btnLegal" } },
+      { id: "terms-accept", type: "new", title: "Accept the terms before signing in",
+        text: "New players tick \"I agree\" before they sign in with Steam. If you already use the app, you see the privacy page and terms once and press \"I agree\"." },
+      { id: "my-server-data", type: "new", title: "See and delete your server data",
+        text: "In Privacy & terms, \"See my server data\" shows everything the server has about you. \"Delete my server data\" removes your account and your shared game times from the server. Without your own Steam API key, the app then signs you out.",
+        tour: { menu: true, target: "#btnLegal" } },
+      { id: "signout-cache", type: "better", title: "Sign out removes more",
+        text: "Signing out now also removes the saved game lengths from the server on this computer." },
+      { id: "delete-later", type: "problem", title: "Deleting may not work yet",
+        text: "The delete and see buttons need a new part on the server. Until it is switched on, they say \"The server can't do this yet\"." },
+    ],
+  },
+  {
     version: "0.4.0-beta.3",
     date: "2026-12-16",
     title: "The Completionist server is on",
