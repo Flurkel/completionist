@@ -3353,7 +3353,7 @@ checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
 
 [[package]]
 name = "steam-tracker"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 dependencies = [
  "clap",
  "dotenvy",
