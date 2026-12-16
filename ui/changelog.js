@@ -9,6 +9,16 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.5.0-beta.2",
+    date: "2026-12-17",
+    title: "A new logo",
+    changes: [
+      { id: "logo-percent", type: "changed", title: "New logo",
+        text: "Completionist has a new, simpler logo: a % sign where the first circle is a C, and the last dot is gold, like the last achievement that makes it 100%. You see it in the top bar, on the taskbar, in the Start menu and in the installer. On some PCs Windows keeps showing the old icon on the desktop shortcut for a while, until it refreshes its icon cache.",
+        tour: { target: ".topbar .brand" } },
+    ],
+  },
+  {
     version: "0.5.0-beta.1",
     date: "2026-12-17",
     title: "A new Plan tab, and the mouse back button works",

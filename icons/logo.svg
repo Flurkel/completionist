@@ -1,18 +1,16 @@
 ﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 <defs>
-<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a4c"/><stop offset=".5" stop-color="#e8336d"/><stop offset="1" stop-color="#6a1fa0"/></linearGradient>
-<linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34124f"/><stop offset="1" stop-color="#1c0830"/></linearGradient>
-<linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3a0"/><stop offset="1" stop-color="#ffb800"/></linearGradient>
-<clipPath id="c"><rect width="512" height="512" rx="116"/></clipPath>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c4055"/><stop offset="1" stop-color="#18232f"/></linearGradient>
+<linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dbe4ee"/></linearGradient>
+<radialGradient id="gold" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#ffe49a"/><stop offset=".55" stop-color="#f2b544"/><stop offset="1" stop-color="#d08a1e"/></radialGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f2b544" stop-opacity=".45"/><stop offset="1" stop-color="#f2b544" stop-opacity="0"/></radialGradient>
 </defs>
-<g clip-path="url(#c)">
-<rect width="512" height="512" fill="url(#sky)"/>
-<circle cx="132" cy="150" r="50" fill="#ffd98a" opacity=".5"/>
-<path d="M-40 540 L150 262 L214 330 L292 156 L560 540 Z" fill="url(#hill)"/>
-<path d="M292 156 L252 244 L276 232 L296 256 L318 220 L338 236 Z" fill="#fff"/>
-<path d="M150 262 L127 296 L146 290 L160 304 L173 288 Z" fill="#fff" opacity=".85"/>
-<path d="M150 540 C210 460 340 456 306 386 C276 326 330 306 296 246" fill="none" stroke="url(#gold)" stroke-width="20" stroke-linecap="round" stroke-dasharray="1 36"/>
-<rect x="285" y="58" width="14" height="104" rx="7" fill="#fff"/>
-<path d="M299 62 L400 92 L299 126 Z" fill="url(#gold)"/>
+<rect width="512" height="512" rx="116" fill="url(#tile)"/>
+<rect x="6" y="6" width="500" height="500" rx="110" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width="4"/>
+<g transform="translate(91.5 84.5) scale(3.5)">
+<circle cx="72" cy="72" r="24" fill="url(#glow)"/>
+<path d="M43.49 25.12A15 15 0 1 0 30.31 43.94" fill="none" stroke="url(#ink)" stroke-width="11" stroke-linecap="round"/>
+<path d="M80 16L20 84" stroke="url(#ink)" stroke-width="11" stroke-linecap="round"/>
+<circle cx="72" cy="72" r="12" fill="url(#gold)"/>
 </g>
 </svg>
