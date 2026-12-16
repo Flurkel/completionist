@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.lengths]
 verify_jwt = false
+
+[functions.health]
+verify_jwt = false

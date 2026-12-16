@@ -168,6 +168,10 @@
             <button class="btn small ghost" id="setKeyRemove" hidden>Remove my key</button>
             <button class="link" id="setKeyPage">Get a key</button>
           </div>
+          <div class="row" id="setServerRow" hidden>
+            <button class="btn small" id="setServerConnect">Connect to the Completionist server</button>
+            <span class="muted small">Sign in through Steam once more. Then you see game lengths from other players and IGDB, and yours help them.</span>
+          </div>
           <div class="muted small" id="setKeyMsg"></div>
         </div>
       </section>
@@ -328,11 +332,14 @@
     try {
       const s = await tauri.core.invoke("get_setup");
       $("setSteamText").textContent = s.ownKey
-        ? "— with your own Steam API key."
+        ? (s.server
+          ? "— with your own Steam API key. Also connected to the Completionist server (shared game lengths)."
+          : "— with your own Steam API key.")
         : s.server
           ? "— through the Completionist server. No key needed. Add your own key only if the server is busy or down."
           : "— not set up.";
       $("setKeyRemove").hidden = !(s.ownKey && s.server);
+      $("setServerRow").hidden = !(s.serverAvailable && !s.server && s.hasProfile);
       $("setKey").placeholder = s.ownKey ? "Paste a new key to replace yours" : "Your own Steam API key (optional)";
     } catch { }
   }
@@ -356,6 +363,21 @@
       setKeyMsg(String(err), true);
     }
     $("setKeySave").disabled = false;
+  }
+
+  async function onConnectServer() {
+    $("setServerConnect").disabled = true;
+    setKeyMsg("Sign in through Steam in your browser, then come back here.");
+    try {
+      await tauri.core.invoke("connect_server");
+      setKeyMsg("Connected to the Completionist server.");
+      loadSteamInfo();
+      // app.js: gets the shared game lengths now and redraws the screen.
+      if (typeof window.refreshLengths === "function") window.refreshLengths(true);
+    } catch (err) {
+      setKeyMsg(String(err), true);
+    }
+    $("setServerConnect").disabled = false;
   }
 
   async function onRemoveKey() {
@@ -433,6 +455,7 @@
     $("setKeySave").addEventListener("click", onSaveKey);
     $("setKey").addEventListener("keydown", e => { if (e.key === "Enter") onSaveKey(); });
     $("setKeyRemove").addEventListener("click", onRemoveKey);
+    $("setServerConnect").addEventListener("click", onConnectServer);
     $("setKeyPage").addEventListener("click", () => tauri && tauri.core.invoke("open_key_page").catch(() => { }));
     $("setReset").addEventListener("click", () => {
       try { localStorage.removeItem(IMG_KEY); } catch { }

@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 /// The server's address: "https://<project>.supabase.co/functions/v1". Empty = no server.
-pub const SERVER: &str = "";
+pub const SERVER: &str = "https://iotgkigxzwrtkbexakrr.supabase.co/functions/v1";
 
 /// The server address, or None when there is no server.
 /// The environment variable COMPLETIONIST_SERVER wins (for testing).

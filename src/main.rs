@@ -55,6 +55,7 @@ fn main() {
             set_length,
             refresh_lengths,
             remove_key,
+            connect_server,
             set_weekday_max,
             open_store_page,
             open_guides_page,
@@ -188,6 +189,45 @@ async fn sign_in() -> Result<Value, String> {
         }
         store::save_settings(&settings)?;
         Ok(json!({ "steamId": steam_id, "server": token.is_some() }))
+    })
+    .await
+}
+
+/// For users who already use the app (with their own key): sign in through Steam once more
+/// to connect to the Completionist server, for shared game lengths. Keeps the key and the
+/// account; refuses a different Steam account than the one the app shows.
+#[tauri::command]
+async fn connect_server() -> Result<(), String> {
+    background(|| {
+        if !server::enabled() {
+            return Err("This version of the app has no server.".into());
+        }
+        let mut token = None;
+        let steam_id = openid::sign_in(open_in_browser, |answer| match server::login(&answer.params) {
+            Ok(session) => {
+                token = Some(session.token);
+                Ok(session.steam_id)
+            }
+            Err(server::LoginError::Refused(message)) => Err(message),
+            Err(server::LoginError::Unreachable(message)) => {
+                Err(format!("The Completionist server can't be reached right now. {message}"))
+            }
+        })?;
+        let token = token.ok_or("The server did not answer.")?;
+        let mut settings = store::load_settings()?;
+        let current = match store::load_library()? {
+            Some(library) => library.steam_id,
+            None => settings.profile.clone(),
+        };
+        let is_id = |s: &str| s.len() == 17 && s.chars().all(|c| c.is_ascii_digit());
+        if is_id(&current) && current != steam_id {
+            return Err("You signed in with a different Steam account than the one in the app. Sign in with the same account, or sign out first to switch accounts.".into());
+        }
+        if settings.profile.is_empty() {
+            settings.profile = steam_id;
+        }
+        settings.server_token = token;
+        store::save_settings(&settings)
     })
     .await
 }
