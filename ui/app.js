@@ -2122,7 +2122,7 @@ function renderProfile() {
   const who = p || f || (isMe ? { name: D.persona, avatar: D.avatar, state: 1 } : { name: "Loading…", state: 0 });
   const chip = text => el("span", { className: "chip", textContent: text });
   const chips = [];
-  if (p?.level != null) chips.push(chip(`Level ${p.level}`));
+  if (p?.level != null) chips.push(chip(`Steam level ${p.level}`));
   if (p?.created) chips.push(chip(`On Steam since ${new Date(p.created * 1000).getFullYear()}`));
   if (p?.country) chips.push(chip(p.country));
   if (isMe && D.level) {
