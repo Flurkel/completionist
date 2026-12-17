@@ -12,12 +12,29 @@
 </head>
 <body>
 
+<!-- The logo, drawn once and used everywhere with <svg><use href="#logoMark"/></svg> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logoMark" viewBox="0 0 100 100">
+    <rect class="mark-tile" width="100" height="100" rx="22.5"/>
+    <g transform="translate(13.92 12.92) scale(.78)">
+      <path d="M38.4 18.63A14 14 0 1 0 38.4 37.37" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+      <path d="M78 18L22 82" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+      <circle cx="70" cy="70" r="13" fill="#ffc82c"/>
+    </g>
+  </symbol>
+</svg>
+
 <!-- ============ SETUP (first time) ============ -->
 <div id="setup" class="screen hidden">
   <div class="setup-card">
     <button class="btn ghost gear-btn setup-gear" id="btnSettingsSetup" title="Settings" aria-label="Settings"></button>
-    <div class="brand big"><img src="logo.png" alt=""><span>Completionist</span></div>
-    <p class="lead">See all your Steam achievements, and find the fastest road to 100%.</p>
+    <div class="brand big"><svg class="mark" aria-hidden="true"><use href="#logoMark"/></svg><span>Completionist</span></div>
+    <p class="lead">Every Steam achievement in one place, and the fastest road to 100%.</p>
+    <div class="setup-perks">
+      <span><span data-icon="check"></span> Free</span>
+      <span><span data-icon="lock"></span> No password</span>
+      <span><span data-icon="trophy"></span> Every Steam game</span>
+    </div>
 
     <div class="step" id="step1">
       <div class="step-num">1</div>
@@ -67,7 +84,7 @@
       <div class="step-body">
         <h3>Load your games</h3>
         <p class="muted">The first time takes a minute or two. Make sure your Steam profile and <b>Game details</b> are set to Public.</p>
-        <button class="btn primary" id="btnFirstSync" disabled>Load my games</button>
+        <button class="btn primary big-btn" id="btnFirstSync" disabled>Load my games</button>
       </div>
     </div>
     <p class="setup-foot muted"><button class="link" id="btnLegalSetup" type="button">Privacy &amp; terms</button></p>
@@ -77,7 +94,7 @@
 <!-- ============ LOADING (first sync) ============ -->
 <div id="loading" class="screen hidden">
   <div class="loading-box">
-    <div class="brand big"><img src="logo.png" alt=""><span>Completionist</span></div>
+    <div class="brand big"><svg class="mark" aria-hidden="true"><use href="#logoMark"/></svg><span>Completionist</span></div>
     <p id="loadStatus">Starting…</p>
     <div class="bar big"><div id="loadBar"></div></div>
     <p class="muted small" id="loadCount"></p>
@@ -85,275 +102,309 @@
 </div>
 
 <!-- ============ MAIN APP ============ -->
-<div id="main" class="hidden">
-  <header class="topbar">
-    <div class="brand"><img src="logo.png" alt=""><span>Completionist</span><span class="beta-badge" id="betaBadge" hidden title="You are using a test version">BETA</span></div>
+<div id="main" class="app hidden">
+  <aside class="sidebar" aria-label="Main menu">
+    <div class="brand">
+      <svg class="mark" aria-hidden="true"><use href="#logoMark"/></svg>
+      <span class="brand-name">Completionist</span>
+      <span class="beta-badge" id="betaBadge" hidden title="You are using a test version">BETA</span>
+    </div>
     <nav class="tabs">
-      <button data-tab="overview" class="active">Overview</button>
-      <button data-tab="progress">Progress</button>
-      <button data-tab="plan">Plan</button>
-      <button data-tab="games">All games</button>
-      <button data-tab="friends">Friends</button>
-      <button data-tab="discover">Discover</button>
+      <button data-tab="overview" class="active" title="Overview"><span data-icon="home"></span><span class="tab-label">Overview</span></button>
+      <button data-tab="progress" title="Progress"><span data-icon="chart"></span><span class="tab-label">Progress</span></button>
+      <button data-tab="plan" title="Plan"><span data-icon="calendar"></span><span class="tab-label">Plan</span></button>
+      <button data-tab="games" title="All games"><span data-icon="gamepad"></span><span class="tab-label">All games</span></button>
+      <button data-tab="friends" title="Friends"><span data-icon="users"></span><span class="tab-label">Friends</span></button>
+      <button data-tab="discover" title="Discover"><span data-icon="compass"></span><span class="tab-label">Discover</span></button>
     </nav>
-    <form class="player-search" id="playerSearchForm" autocomplete="off">
-      <span data-icon="search"></span>
-      <input type="search" id="playerSearch" placeholder="Steam profile link or SteamID" spellcheck="false"
-        role="combobox" aria-expanded="false" aria-controls="playerDrop" aria-autocomplete="list"
-        title="Pick a friend from the list, or paste a Steam profile link or SteamID (17 numbers) and press Enter">
-      <div class="search-drop" id="playerDrop" role="listbox" hidden></div>
-    </form>
-    <div class="spacer"></div>
-    <button class="btn small update-pill" id="updatePill" hidden></button>
-    <span class="sync-info muted small" id="syncInfo"></span>
-    <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
-    <div class="refresh-split" id="refreshSplit">
-      <button class="btn refresh-main" id="btnRefresh" title="Load new achievements from Steam"><span data-icon="refresh"></span><span id="refreshLabel">Refresh</span></button>
-      <button class="btn refresh-more" id="btnRefreshMore" title="More ways to reload" aria-label="More ways to reload" aria-haspopup="menu">▾</button>
-      <div class="menu refresh-menu" id="refreshMenu" role="menu">
-        <button id="btnFullSync" role="menuitem"><b>Reload all games</b><span class="muted small">Asks Steam for every game again. Slower: use it when something looks wrong.</span></button>
+    <div class="side-foot">
+      <div class="profile" id="profileBtn" tabindex="0" title="Your profile and the menu">
+        <img id="avatar" alt="">
+        <div class="who">
+          <span id="persona"></span>
+          <span class="side-level" id="sideLevel"></span>
+        </div>
+        <span class="caret">▴</span>
+        <div class="menu" id="profileMenu">
+          <button id="btnMyProfile"><span data-icon="user"></span> Profile</button>
+          <button id="btnAdmin" hidden><span data-icon="shield"></span> Admin panel</button>
+          <button id="btnWhatsNew"><span data-icon="sparkle"></span> What's new</button>
+          <button id="btnSettingsMenu"><span data-icon="sliders"></span> Settings</button>
+          <button id="btnLegal"><span data-icon="lock"></span> Privacy &amp; terms</button>
+          <button id="btnSignOut"><span data-icon="logout"></span> Sign out</button>
+        </div>
       </div>
     </div>
-    <div class="profile" id="profileBtn" tabindex="0">
-      <img id="avatar" alt="">
-      <span id="persona"></span>
-      <span class="caret">▾</span>
-      <div class="menu" id="profileMenu">
-        <button id="btnMyProfile"><span data-icon="user"></span> Profile</button>
-        <button id="btnAdmin" hidden><span data-icon="shield"></span> Admin panel</button>
-        <button id="btnWhatsNew">What's new</button>
-        <button id="btnSettingsMenu">Settings</button>
-        <button id="btnLegal"><span data-icon="lock"></span> Privacy &amp; terms</button>
-        <button id="btnSignOut">Sign out</button>
-      </div>
-    </div>
-  </header>
+  </aside>
 
-  <main>
-    <!-- OVERVIEW -->
-    <section id="tab-overview" class="tab">
-      <div class="panel ov-hero" id="ovHero"></div>
-      <div class="ov-grid">
-        <div class="ov-main">
-          <div id="continueBox">
+  <div class="content">
+    <header class="topbar">
+      <form class="player-search" id="playerSearchForm" autocomplete="off">
+        <span data-icon="search"></span>
+        <input type="search" id="playerSearch" placeholder="Search games, friends or a profile link" spellcheck="false"
+          role="combobox" aria-expanded="false" aria-controls="playerDrop" aria-autocomplete="list"
+          title="Type the name of one of your games or friends, or paste a Steam profile link or SteamID (17 numbers). Shortcut: Ctrl+K">
+        <kbd class="search-key" aria-hidden="true">Ctrl K</kbd>
+        <div class="search-drop" id="playerDrop" role="listbox" hidden></div>
+      </form>
+      <div class="spacer"></div>
+      <button class="btn small update-pill" id="updatePill" hidden></button>
+      <span class="sync-info muted small" id="syncInfo"></span>
+      <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
+      <div class="refresh-split" id="refreshSplit">
+        <button class="btn refresh-main" id="btnRefresh" title="Load new achievements from Steam"><span data-icon="refresh"></span><span id="refreshLabel">Refresh</span></button>
+        <button class="btn refresh-more" id="btnRefreshMore" title="More ways to reload" aria-label="More ways to reload" aria-haspopup="menu">▾</button>
+        <div class="menu refresh-menu" id="refreshMenu" role="menu">
+          <button id="btnFullSync" role="menuitem"><b>Reload all games</b><span class="muted small">Asks Steam for every game again. Slower: use it when something looks wrong.</span></button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- OVERVIEW -->
+      <section id="tab-overview" class="tab">
+        <div class="ov-hero" id="ovHero"></div>
+        <div class="ov-grid">
+          <div class="ov-main">
+            <div id="continueBox">
+              <div class="section-head">
+                <h2>Jump back in</h2>
+                <span class="muted">Games you played lately that aren't 100% yet</span>
+              </div>
+              <div class="rail" id="continueList"></div>
+            </div>
             <div class="section-head">
-              <h2>Keep going</h2>
-              <span class="muted">Unfinished games you played lately</span>
+              <h2>Play next</h2>
+              <span class="muted">Closest to 100%: few achievements left, and none too rare</span>
             </div>
-            <div class="panel flush ov-list" id="continueList"></div>
+            <div class="panel flush ov-list" id="nextList"></div>
           </div>
-          <div class="section-head">
-            <h2>Play next</h2>
-            <span class="muted">Closest to 100%: few achievements left, and not rare ones</span>
-          </div>
-          <div class="panel flush ov-list" id="nextList"></div>
-        </div>
-        <aside class="ov-side">
-          <div class="section-head goals-head">
-            <h2>Goals</h2>
-            <span class="spacer"></span>
-            <button class="btn small" id="btnAddGoal">+ Add goal</button>
-          </div>
-          <div class="goals" id="goalList"></div>
-          <div class="section-head"><h2>Games by completion</h2><span class="muted small" id="distNote"></span></div>
-          <div class="panel ov-dist">
-            <div class="dist" id="dist"></div>
-            <div class="legend" id="legend"></div>
-          </div>
-        </aside>
-      </div>
-      <p class="notice" id="syncNotice" hidden></p>
-    </section>
-
-    <!-- PROGRESS -->
-    <section id="tab-progress" class="tab hidden">
-      <div class="cards five" id="histCards"></div>
-      <div class="panel">
-        <div class="panel-head"><h2>Achievements per month</h2><span class="muted small" id="chartNote"></span></div>
-        <div class="chart" id="monthChart"></div>
-        <details class="chart-table">
-          <summary>Show as table</summary>
-          <table>
-            <thead><tr><th>Month</th><th class="num">Achievements</th><th class="num">Games to 100%</th></tr></thead>
-            <tbody id="monthTable"></tbody>
-          </table>
-        </details>
-      </div>
-      <div class="section-head">
-        <h2>Recently unlocked</h2>
-        <span class="muted">Your newest achievements · % = players who have it</span>
-      </div>
-      <div class="panel flush" id="recentList"></div>
-    </section>
-
-    <!-- PLAN -->
-    <section id="tab-plan" class="tab hidden">
-      <div class="panel plan-time" id="planTime"></div>
-      <div class="section-head">
-        <h2>Your week</h2>
-        <span class="muted" id="weekNote"></span>
-      </div>
-      <div class="week" id="weekStrip"></div>
-      <div class="section-head">
-        <h2>Your road to 100%</h2>
-        <span class="muted">When each game reaches 100% · <b>Play first</b> gives a game half of your time every day, <b>Not now</b> leaves it out</span>
-      </div>
-      <div class="panel flush ov-list" id="planList"></div>
-      <div id="planSkipped"></div>
-      <div id="noLengthBox">
-        <div class="section-head">
-          <h2>Games without a time</h2>
-          <span class="muted" id="noLengthNote"></span>
-        </div>
-        <div class="panel flush" id="noLengthList"></div>
-      </div>
-    </section>
-
-    <!-- ALL GAMES -->
-    <section id="tab-games" class="tab hidden">
-      <div class="tools">
-        <input id="search" placeholder="Search your games…">
-        <select id="filter">
-          <option value="ach">With achievements</option>
-          <option value="todo">Unfinished</option>
-          <option value="perfect">100% done</option>
-          <option value="easy">Easy to 100% (unfinished)</option>
-          <option value="all">All games</option>
-          <option value="hidden">Hidden games</option>
-        </select>
-        <span class="muted small" id="gameCount"></span>
-      </div>
-      <div class="panel flush table-wrap">
-        <table>
-          <thead><tr>
-            <th data-sort="name">Game</th>
-            <th data-sort="minutes" class="num">Playtime</th>
-            <th data-sort="pct">Completion</th>
-            <th data-sort="difficulty" title="How hard it is to get 100% (1 = very easy, 10 = very hard)">Difficulty</th>
-            <th data-sort="left" class="num">Time left</th>
-            <th data-sort="rarestLeft" class="num" title="How many players have your hardest missing achievement">Rarest left</th>
-            <th data-sort="lastPlayed" class="num">Last played</th>
-          </tr></thead>
-          <tbody id="rows"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- FRIENDS -->
-    <section id="tab-friends" class="tab hidden">
-      <div class="panel intro" id="friendsIntro">
-        <h2>Your Steam friends</h2>
-        <p class="muted">See who is online, open your friends' profiles with their games and completionist stats, find games to play together, and compare achievements. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
-        <div class="row">
-          <button class="btn primary" id="btnLoadFriends">Load my friends</button>
-          <button class="btn" id="btnPrivacy">Open my Steam privacy settings</button>
-        </div>
-        <p class="muted small" id="friendsStatus"></p>
-      </div>
-      <div id="friendsMain" hidden>
-        <div class="tools friends-tools">
-          <input type="search" id="friendSearch" placeholder="Search friends" autocomplete="off" spellcheck="false">
-          <select id="friendSort" title="Order">
-            <option value="status">Online first</option>
-            <option value="name">Name (A to Z)</option>
-            <option value="recent">Played most lately</option>
-            <option value="hours">Most hours</option>
-            <option value="games">Most games</option>
-          </select>
-          <span class="muted small" id="friendsInfo"></span>
-          <span class="spacer"></span>
-          <button class="btn small" id="btnReloadFriends">↻ Reload friends</button>
-          <button class="btn small primary" id="btnTogether"></button>
-        </div>
-        <div class="friend-grid" id="friendGrid"></div>
-        <div class="together" id="togetherBox" hidden>
-          <aside class="panel friend-pick">
-            <div class="fpick-head">
-              <div>
-                <h3>Pick your friends</h3>
-                <span class="muted small" id="pickInfo"></span>
-              </div>
-              <button class="link small" id="pickClear" hidden>Clear all</button>
+          <aside class="ov-side">
+            <div class="section-head goals-head">
+              <h2>Goals</h2>
+              <span class="spacer"></span>
+              <button class="btn small" id="btnAddGoal">+ Add goal</button>
             </div>
-            <div class="fpick-list" id="friendList"></div>
+            <div class="goals" id="goalList"></div>
+            <div class="section-head"><h2>Games by completion</h2><span class="muted small" id="distNote"></span></div>
+            <div class="panel ov-dist">
+              <div class="dist" id="dist"></div>
+              <div class="legend" id="legend"></div>
+            </div>
           </aside>
-          <div class="together-main">
-            <div class="panel intro together-intro" id="togetherIntro">
-              <span class="intro-icon" data-icon="users"></span>
-              <h3>Who do you want to play with?</h3>
-              <p class="muted">Click one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
-              <p class="muted small">The small person button on the right of a friend opens their profile.</p>
-            </div>
-            <div id="togetherView" hidden>
-              <div class="together-head">
-                <div class="group" id="togetherGroup"></div>
-                <span class="spacer"></span>
-                <select id="togetherMode" title="Kind of game">
-                  <option value="all">All multiplayer games</option>
-                  <option value="coop">Co-op (play on the same team)</option>
-                  <option value="pvp">PvP (play against each other)</option>
-                </select>
-              </div>
-              <p class="muted small" id="togetherStatus"></p>
-              <div id="togetherLists"></div>
-            </div>
+        </div>
+        <p class="notice" id="syncNotice" hidden></p>
+      </section>
+
+      <!-- PROGRESS -->
+      <section id="tab-progress" class="tab hidden">
+        <div class="prog-top">
+          <div class="panel level-panel" id="levelPanel"></div>
+          <div class="panel tier-panel" id="tierPanel"></div>
+        </div>
+        <div class="cards five" id="histCards"></div>
+        <div class="section-head">
+          <h2>Trophy case</h2>
+          <span class="muted" id="trophyNote"></span>
+        </div>
+        <div class="trophy-grid" id="trophyCase"></div>
+        <div class="section-head">
+          <h2>Badges</h2>
+          <span class="muted" id="badgeNote"></span>
+        </div>
+        <div class="badge-grid" id="badgeList"></div>
+        <div class="section-head">
+          <h2>Your rarest achievements</h2>
+          <span class="muted">The ones the fewest players have</span>
+        </div>
+        <div class="rarest-grid" id="rarestList"></div>
+        <div class="panel chart-panel">
+          <div class="panel-head"><h2>Achievements per month</h2><span class="muted small" id="chartNote"></span></div>
+          <div class="chart" id="monthChart"></div>
+          <details class="chart-table">
+            <summary>Show as table</summary>
+            <table>
+              <thead><tr><th>Month</th><th class="num">Achievements</th><th class="num">Games to 100%</th></tr></thead>
+              <tbody id="monthTable"></tbody>
+            </table>
+          </details>
+        </div>
+        <div class="section-head">
+          <h2>Recently unlocked</h2>
+          <span class="muted">Your newest achievements · % = players who have it</span>
+        </div>
+        <div class="panel flush" id="recentList"></div>
+      </section>
+
+      <!-- PLAN -->
+      <section id="tab-plan" class="tab hidden">
+        <div class="panel plan-time" id="planTime"></div>
+        <div class="section-head">
+          <h2>Your week</h2>
+          <span class="muted" id="weekNote"></span>
+        </div>
+        <div class="week" id="weekStrip"></div>
+        <div class="section-head">
+          <h2>Your road to 100%</h2>
+          <span class="muted">When each game reaches 100% · <b>Play first</b> gives a game half of your time every day, <b>Not now</b> leaves it out</span>
+        </div>
+        <div class="panel flush ov-list" id="planList"></div>
+        <div id="planSkipped"></div>
+        <div id="noLengthBox">
+          <div class="section-head">
+            <h2>Games without a time</h2>
+            <span class="muted" id="noLengthNote"></span>
           </div>
+          <div class="panel flush" id="noLengthList"></div>
         </div>
-      </div>
-      <div id="compareView" hidden>
-        <div class="tools">
-          <button class="btn small" id="btnCompareBack">← Back</button>
-          <span class="muted small" id="compareStatus"></span>
-        </div>
-        <div class="compare-head" id="compareHead"></div>
-        <div class="cards" id="compareCards"></div>
-        <div class="tools">
-          <select id="compareSort">
-            <option value="behind">Where they are ahead first</option>
-            <option value="ahead">Where you are ahead first</option>
-            <option value="name">By name</option>
-          </select>
-        </div>
-        <div class="panel flush" id="compareList"></div>
-      </div>
-    </section>
+      </section>
 
-    <!-- PROFILE (any Steam player; not a tab button: opened from friends, the search box or the menu) -->
-    <section id="tab-profile" class="tab hidden">
-      <div class="tools">
-        <button class="btn small" id="profileBack">← Back</button>
-        <span class="muted small" id="profileStatus"></span>
-        <span class="spacer"></span>
-        <button class="btn small" id="profileReload" title="Load the newest data from Steam">↻ Reload</button>
-      </div>
-      <div class="load-bar" id="profileBar" hidden><div></div></div>
-      <div id="profileBody"></div>
-    </section>
+      <!-- ALL GAMES -->
+      <section id="tab-games" class="tab hidden">
+        <div class="tools games-tools">
+          <label class="search-field"><span data-icon="search"></span><input id="search" type="search" placeholder="Search your games…" spellcheck="false"></label>
+          <span class="spacer"></span>
+          <label class="sort-label"><span class="muted small">Sort by</span><select id="gameSort" aria-label="Sort by"></select></label>
+          <div class="seg view-toggle" id="gameView" role="radiogroup" aria-label="View"></div>
+        </div>
+        <div class="filter-row">
+          <div class="fchips" id="gameFilter" role="radiogroup" aria-label="Which games"></div>
+          <span class="muted small games-count" id="gameCount"></span>
+        </div>
+        <div class="game-grid" id="gameGrid"></div>
+        <div class="panel flush table-wrap" id="gameTable" hidden>
+          <table>
+            <thead><tr>
+              <th data-sort="name">Game</th>
+              <th data-sort="minutes" class="num">Playtime</th>
+              <th data-sort="pct">Completion</th>
+              <th data-sort="difficulty" title="How hard it is to get 100% (1 = very easy, 10 = very hard)">Difficulty</th>
+              <th data-sort="left" class="num">Time left</th>
+              <th data-sort="rarestLeft" class="num" title="How many players have your hardest missing achievement">Rarest left</th>
+              <th data-sort="lastPlayed" class="num">Last played</th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
 
-    <!-- DISCOVER -->
-    <section id="tab-discover" class="tab hidden">
-      <div class="panel intro discover-intro">
-        <div>
-          <h2>Games you might like</h2>
-          <p class="muted">Games to buy, free games, and games you already own but never played. All with achievements and good reviews, picked for <b>your</b> taste. Tip: finish one of your own games first and make a new game your reward.</p>
+      <!-- FRIENDS -->
+      <section id="tab-friends" class="tab hidden">
+        <div class="panel intro hero-intro" id="friendsIntro">
+          <span class="intro-icon" data-icon="users"></span>
+          <h2>Your Steam friends</h2>
+          <p class="muted">See who is online, open your friends' profiles with their games and completionist stats, find games to play together, and compare achievements. Steam only shows this when your <b>Friends List</b> is set to Public, and only for friends whose <b>Game details</b> are public.</p>
           <div class="row">
-            <button class="btn primary" id="btnFindGames">Find games for me</button>
-            <span class="muted small discover-status" id="discoverStatus"></span>
+            <button class="btn primary" id="btnLoadFriends">Load my friends</button>
+            <button class="btn" id="btnPrivacy">Open my Steam privacy settings</button>
+          </div>
+          <p class="muted small" id="friendsStatus"></p>
+        </div>
+        <div id="friendsMain" hidden>
+          <div class="tools friends-tools">
+            <label class="search-field"><span data-icon="search"></span><input type="search" id="friendSearch" placeholder="Search friends" autocomplete="off" spellcheck="false"></label>
+            <select id="friendSort" title="Order">
+              <option value="status">Online first</option>
+              <option value="name">Name (A to Z)</option>
+              <option value="recent">Played most lately</option>
+              <option value="hours">Most hours</option>
+              <option value="games">Most games</option>
+            </select>
+            <span class="muted small" id="friendsInfo"></span>
+            <span class="spacer"></span>
+            <button class="btn small" id="btnReloadFriends">↻ Reload friends</button>
+            <button class="btn small primary" id="btnTogether"></button>
+          </div>
+          <div class="friend-grid" id="friendGrid"></div>
+          <div class="together" id="togetherBox" hidden>
+            <aside class="panel friend-pick">
+              <div class="fpick-head">
+                <div>
+                  <h3>Pick your friends</h3>
+                  <span class="muted small" id="pickInfo"></span>
+                </div>
+                <button class="link small" id="pickClear" hidden>Clear all</button>
+              </div>
+              <div class="fpick-list" id="friendList"></div>
+            </aside>
+            <div class="together-main">
+              <div class="panel intro together-intro" id="togetherIntro">
+                <span class="intro-icon" data-icon="users"></span>
+                <h3>Who do you want to play with?</h3>
+                <p class="muted">Click one or more friends on the left. You'll see the multiplayer games you <b>all</b> have, and games most of you have that the others can buy cheaply. Single-player games are left out.</p>
+                <p class="muted small">The small person button on the right of a friend opens their profile.</p>
+              </div>
+              <div id="togetherView" hidden>
+                <div class="together-head">
+                  <div class="group" id="togetherGroup"></div>
+                  <span class="spacer"></span>
+                  <select id="togetherMode" title="Kind of game">
+                    <option value="all">All multiplayer games</option>
+                    <option value="coop">Co-op (play on the same team)</option>
+                    <option value="pvp">PvP (play against each other)</option>
+                  </select>
+                </div>
+                <p class="muted small" id="togetherStatus"></p>
+                <div id="togetherLists"></div>
+              </div>
+            </div>
           </div>
         </div>
-        <details class="how-picked">
-          <summary>How are these picked?</summary>
-          <ol>
-            <li>Your taste: the Steam tags of the games you play most and finished most. Games you played lately count a bit more.</li>
-            <li>The Steam store is searched for each of your favourite tags, and for pairs of them (like “Roguelike + Deckbuilding”), so the results fit you, not everybody.</li>
-            <li>Only games with achievements and good reviews stay. They are ranked by how well they fit, their reviews and how easy 100% is. Very famous games count a little less.</li>
-            <li>The list is mixed so it isn't five copies of the same game. “Find new suggestions” moves games you already saw down.</li>
-          </ol>
-        </details>
-      </div>
-      <div id="suggestList"></div>
-    </section>
-  </main>
+        <div id="compareView" hidden>
+          <div class="tools">
+            <button class="btn small" id="btnCompareBack">← Back</button>
+            <span class="muted small" id="compareStatus"></span>
+          </div>
+          <div class="compare-head" id="compareHead"></div>
+          <div class="cards" id="compareCards"></div>
+          <div class="tools">
+            <select id="compareSort">
+              <option value="behind">Where they are ahead first</option>
+              <option value="ahead">Where you are ahead first</option>
+              <option value="name">By name</option>
+            </select>
+          </div>
+          <div class="panel flush" id="compareList"></div>
+        </div>
+      </section>
+
+      <!-- PROFILE (any Steam player; not a tab button: opened from friends, the search box or the menu) -->
+      <section id="tab-profile" class="tab hidden">
+        <div class="tools">
+          <button class="btn small" id="profileBack">← Back</button>
+          <span class="muted small" id="profileStatus"></span>
+          <span class="spacer"></span>
+          <button class="btn small" id="profileReload" title="Load the newest data from Steam">↻ Reload</button>
+        </div>
+        <div class="load-bar" id="profileBar" hidden><div></div></div>
+        <div id="profileBody"></div>
+      </section>
+
+      <!-- DISCOVER -->
+      <section id="tab-discover" class="tab hidden">
+        <div class="panel intro discover-intro">
+          <div>
+            <h2>Games you might like</h2>
+            <p class="muted">Games to buy, free games, and games you already own but never played. All with achievements and good reviews, picked for <b>your</b> taste. Tip: finish one of your own games first and make a new game your reward.</p>
+            <div class="row">
+              <button class="btn primary" id="btnFindGames">Find games for me</button>
+              <span class="muted small discover-status" id="discoverStatus"></span>
+            </div>
+          </div>
+          <details class="how-picked">
+            <summary>How are these picked?</summary>
+            <ol>
+              <li>Your taste: the Steam tags of the games you play most and finished most. Games you played lately count a bit more.</li>
+              <li>The Steam store is searched for each of your favourite tags, and for pairs of them (like “Roguelike + Deckbuilding”), so the results fit you, not everybody.</li>
+              <li>Only games with achievements and good reviews stay. They are ranked by how well they fit, their reviews and how easy 100% is. Very famous games count a little less.</li>
+              <li>The list is mixed so it isn't five copies of the same game. “Find new suggestions” moves games you already saw down.</li>
+            </ol>
+          </details>
+        </div>
+        <div id="suggestList"></div>
+      </section>
+    </main>
+  </div>
 </div>
 
 <!-- ============ GAME DETAILS ============ -->
@@ -485,6 +536,7 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
+<div id="celebrate" class="celebrate" aria-live="polite"></div>
 <div id="hoverCard" class="hover-card" hidden></div>
 
 <script src="legal.js"></script>

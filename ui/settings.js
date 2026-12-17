@@ -8,8 +8,9 @@
   const IMG_KEY = "completionist.bgimage";   // "My picture" background, as a JPEG data URL
 
   const DEFAULTS = {
-    theme: "dark",      // dark | light | midnight | steam
-    accent: "#4cc38a",  // any #rrggbb color
+    v: 2,               // version of these settings (2 = since the 0.5 redesign)
+    theme: "dark",      // dark ("Black") | slate | midnight | steam | light
+    accent: "#ffc82c",  // any #rrggbb color (yellow = the logo's dot)
     bg: "plain",        // plain | glow | game | picture
     dim: 0.75,          // background darkness, 0.2 - 0.95
     blur: 12,           // background blur in px, 0 - 40
@@ -18,15 +19,17 @@
     radius: 12,         // corner roundness in px, 0 - 20
     gameArt: "",        // picture of the most played game (filled in by Look.onData)
   };
+  const OLD_DEFAULT_ACCENT = "#4cc38a"; // green, the default before 0.5
   const THEMES = [
-    { id: "dark", name: "Dark", c: ["#0f1419", "#1d2630", "#8b98a5"] },
-    { id: "light", name: "Light", c: ["#eef1f5", "#ffffff", "#5b6876"] },
-    { id: "midnight", name: "Midnight", c: ["#000000", "#14171c", "#8a939d"] },
+    { id: "dark", name: "Black", c: ["#0c0c0e", "#1e1e22", "#a0a0ab"] },
+    { id: "slate", name: "Slate", c: ["#0f1419", "#1d2630", "#8b98a5"] },
+    { id: "midnight", name: "Midnight", c: ["#000000", "#151518", "#8a8a94"] },
     { id: "steam", name: "Steam blue", c: ["#1b2838", "#2a3f55", "#93a9bd"] },
+    { id: "light", name: "Light", c: ["#f3f3f5", "#ffffff", "#5d5d69"] },
   ];
   const ACCENTS = [
-    ["Green", "#4cc38a"], ["Blue", "#4c9be8"], ["Purple", "#9b7cf0"], ["Orange", "#f0883e"],
-    ["Pink", "#e86fb0"], ["Red", "#e5534b"], ["Gold", "#e3b341"],
+    ["Yellow", "#ffc82c"], ["Green", "#4cc38a"], ["Blue", "#4c9be8"], ["Purple", "#9b7cf0"],
+    ["Orange", "#f0883e"], ["Pink", "#e86fb0"], ["Red", "#e5534b"],
   ];
   const BGS = [["plain", "Plain"], ["glow", "Soft glow"], ["game", "Most played game"], ["picture", "My picture"]];
   const SIZES = [["small", "Small", 0.9], ["normal", "Normal", 1], ["large", "Large", 1.12]];
@@ -51,7 +54,13 @@
   }
 
   function load() {
-    try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return { ...DEFAULTS }; }
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* broken save: defaults */ }
+    const s = clean(raw);
+    // 0.5 made yellow the default color. People who never changed the old default (green)
+    // move along; anyone who picked a color keeps it. Picking green again is saved with v: 2.
+    if (raw && typeof raw === "object" && !(raw.v >= 2) && s.accent === OLD_DEFAULT_ACCENT) s.accent = DEFAULTS.accent;
+    return s;
   }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* storage full or blocked: keep it for this session */ }
@@ -72,7 +81,7 @@
   /** Dark or white text, whichever is easier to read on this color. */
   function textOn(hex) {
     const l = luminance(hex);
-    return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#0b1a12" : "#ffffff";
+    return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#111111" : "#ffffff";
   }
 
   // ---------- Apply the look to the page ----------

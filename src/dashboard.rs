@@ -1,6 +1,7 @@
 //! Turns the library into the JSON data that the app window (ui/app.js) shows.
 
 use crate::history::{self, goal_progress};
+use crate::level::{self, Tier};
 use crate::stats;
 use crate::store::{Achievement, Choices, Game, GoalKind, Lengths, Library, PlayTime};
 use serde_json::{Value, json};
@@ -14,6 +15,7 @@ pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, play_time:
     let no_length = stats::without_length(library, lengths);
     let next: Vec<u32> = stats::recommend(library).iter().take(12).map(|r| r.game.appid).collect();
     let h = history::history(library, now, 40);
+    let lv = level::summary(library, 8);
 
     let games: Vec<Value> = library.games.iter().map(|g| game_row(g, lengths)).collect();
     let goals: Vec<Value> = choices
@@ -82,6 +84,30 @@ pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, play_time:
                 "percent": r.achievement.global_percent,
             })).collect::<Vec<_>>(),
         },
+        // Completionist level (src/level.rs): XP from achievements (rarer = more) and 100% games.
+        "level": {
+            "level": lv.level.level,
+            "xp": lv.level.xp,
+            "into": lv.level.into,
+            "need": lv.level.need,
+        },
+        "tiers": {
+            "common": lv.tiers[Tier::Common as usize],
+            "uncommon": lv.tiers[Tier::Uncommon as usize],
+            "rare": lv.tiers[Tier::Rare as usize],
+            "epic": lv.tiers[Tier::Epic as usize],
+            "legendary": lv.tiers[Tier::Legendary as usize],
+            "unknown": lv.unknown,
+        },
+        "rarest": lv.rarest.iter().map(|(g, a)| json!({
+            "appid": g.appid,
+            "game": g.name,
+            "name": a.name,
+            "description": a.description,
+            "icon": a.icon,
+            "time": a.unlock_time,
+            "percent": a.global_percent,
+        })).collect::<Vec<_>>(),
         "goals": goals,
         "next": next,
         "noLength": no_length.iter().map(|g| g.appid).collect::<Vec<_>>(),
@@ -115,6 +141,10 @@ fn game_row(g: &Game, lengths: &Lengths) -> Value {
         "left": length
             .filter(|_| g.has_achievements() && !g.is_perfect())
             .map(|h| stats::remaining_hours(g, h)),
+        // When it reached 100% (unix seconds), for the trophy case.
+        "perfectAt": g.perfect_since(),
+        "xp": level::game_xp(g),
+        "xpLeft": level::game_xp_left(g),
     })
 }
 
@@ -126,6 +156,7 @@ fn achievement_json(a: &Achievement) -> Value {
         "unlocked": a.unlocked,
         "unlockTime": a.unlock_time,
         "percent": a.global_percent,
+        "xp": level::achievement_xp(a),
         "icon": if a.unlocked || a.icon_gray.is_empty() { &a.icon } else { &a.icon_gray },
         "impossible": a.impossible && !a.unlocked,
         // Probably impossible: (almost) nobody has it. The user decides.

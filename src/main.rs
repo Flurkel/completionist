@@ -62,6 +62,7 @@ fn main() {
             set_play_time,
             set_plan_choice,
             open_store_page,
+            play_game,
             open_guides_page,
             open_achievement_guide,
             open_length_lookup,
@@ -319,6 +320,13 @@ fn open_key_page() -> Result<(), String> {
 #[tauri::command]
 fn open_store_page(appid: u32) -> Result<(), String> {
     open_in_browser(&format!("https://store.steampowered.com/app/{appid}"))
+}
+
+/// Starts the game in Steam (Steam offers to install it first when it isn't installed).
+#[tauri::command]
+fn play_game(appid: u32) -> Result<(), String> {
+    open_in_browser(&format!("steam://rungameid/{appid}"))
+        .map_err(|_| "Could not start Steam. Is Steam installed on this computer?".to_string())
 }
 
 #[tauri::command]

@@ -43,6 +43,25 @@ const ICONS = {
   lock: ["M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z", "M7 11V7a5 5 0 0 1 10 0v4"],
   key: ["m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4", "m21 2-9.6 9.6", "M7.5 10.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z"],
   shield: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z", "m9 12 2 2 4-4"],
+  home: ["M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", "M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
+  chart: ["M3 3v16a2 2 0 0 0 2 2h16", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  calendar: ["M8 2v4", "M16 2v4", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M3 10h18"],
+  gamepad: ["M6 11h4", "M8 9v4", "M15 12h.01", "M18 10h.01", "M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"],
+  compass: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"],
+  sliders: ["M21 4h-7", "M10 4H3", "M21 12h-9", "M8 12H3", "M21 20h-5", "M12 20H3", "M14 2v4", "M8 10v4", "M16 18v4"],
+  logout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9"],
+  check: ["M20 6 9 17l-5-5"],
+  star: ["M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"],
+  zap: ["M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"],
+  gem: ["M6 3h12l4 6-10 13L2 9Z", "M11 3 8 9l4 13 4-13-3-6", "M2 9h20"],
+  crown: ["M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z", "M5 21h14"],
+  medal: ["M7.21 15 2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15", "M11 12 5.12 2.2", "m13 12 5.88-9.8", "M8 7h8", "M12 12a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z", "M12 18v-2h-.5"],
+  swords: ["M14.5 17.5 3 6V3h3l11.5 11.5", "m13 19 6-6", "m16 16 4 4", "m19 21 2-2", "M14.5 6.5 18 3h3v3l-3.5 3.5", "m5 14 4 4", "m7 17-3 3", "m3 19 2 2"],
+  grid: ["M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z", "M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z", "M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z", "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z"],
+  list: ["M3 12h.01", "M3 18h.01", "M3 6h.01", "M8 12h13", "M8 18h13", "M8 6h13"],
+  x: ["M18 6 6 18", "m6 6 12 12"],
+  external: ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"],
+  trendingUp: ["M22 7 13.5 15.5 8.5 10.5 2 17", "M16 7h6v6"],
 };
 /** An icon as an <svg> element, sized like the text around it. */
 function uiIcon(name, extraClass = "") {
@@ -78,7 +97,6 @@ function ago(unix) {
   return Math.round(s / 86400) + " days ago";
 }
 const bar = (f, extra = "") => el("div", { className: "bar " + extra }, el("div", { style: `width:${Math.max(0, f) * 100}%` }));
-const rarityClass = p => p == null ? "" : p >= 30 ? "easy" : p >= 5 ? "mid" : "hard";
 
 // ---------- Difficulty (1 = very easy … 10 = very hard to get 100%) ----------
 // Same limits as difficulty_label() in src/stats.rs.
@@ -95,6 +113,48 @@ function diffBadge(score, { short = false } = {}) {
     el("span", { className: "dots", textContent: "●".repeat(level) + "○".repeat(5 - level) }),
     short ? score.toFixed(1) : `${score.toFixed(1)} ${label}`);
 }
+// ---------- Rarity tiers, ranks and XP (same limits as src/level.rs) ----------
+// Tiers use the loot colors every gamer knows: Common grey, Uncommon green, Rare blue,
+// Epic purple, Legendary orange. Always shown with the word too, so colors are never needed.
+const TIERS = [[50, "common", "Common"], [20, "uncommon", "Uncommon"], [5, "rare", "Rare"], [1, "epic", "Epic"], [-Infinity, "legendary", "Legendary"]];
+function tierOf(p) {
+  if (p == null) return null;
+  const [, key, label] = TIERS.find(([min]) => p >= min);
+  return { key, label };
+}
+const playersText = p => p < 0.1 ? "<0.1%" : p.toFixed(1) + "%";
+/** "Rare 12.5%": the tier and the share of players who have it. */
+function tierChip(p, { short = false } = {}) {
+  const t = tierOf(p);
+  if (!t) return el("span", { className: "tier", textContent: "?", title: "Steam has no numbers for this achievement" });
+  return el("span", { className: "tier", "data-tier": t.key, title: `${t.label}: ${p.toFixed(1)}% of players have it` },
+    el("b", { textContent: t.label }), short ? null : el("span", { textContent: playersText(p) }));
+}
+// Ranks go with your level and use the same colors.
+const RANKS = [[100, "Legend", "gold"], [75, "Master", "legendary"], [50, "Elite", "epic"], [25, "Veteran", "rare"], [10, "Hunter", "uncommon"], [1, "Rookie", "common"]];
+function rankOf(level) {
+  const [, name, tier] = RANKS.find(([min]) => level >= min);
+  return { name, tier };
+}
+/** The hexagon with your level number, in your rank's color. */
+function levelBadge(level, size = "") {
+  const r = rankOf(level);
+  return el("div", { className: ("lvl-badge " + size).trim(), "data-tier": r.tier, title: `Level ${level} · ${r.name}` },
+    el("span", { textContent: String(level) }));
+}
+const xpChip = (xp, title = "XP you get when this game is 100%") =>
+  xp > 0 ? el("span", { className: "chip-xp", title }, uiIcon("zap"), `+${num(xp)} XP`) : null;
+
+/** Starts a game in Steam (the Steam app opens it, or offers to install it). */
+function playGame(g) {
+  call("play_game", { appid: g.id }).then(() => toast(`Starting ${g.name} in Steam…`, "ok")).catch(() => { });
+}
+/** Round yellow "Play" button for game pictures. */
+function playFab(g, className = "play-fab") {
+  return el("button", { className, type: "button", title: `Play ${g.name} (opens Steam)`, "aria-label": `Play ${g.name}`,
+    onclick: e => { e.stopPropagation(); playGame(g); } }, uiIcon("play"));
+}
+
 // The picture address saved during sync, or the old standard address as a backup.
 const gameImg = g => g.img || `https://cdn.akamai.steamstatic.com/steam/apps/${g.id}/header.jpg`;
 
@@ -267,12 +327,14 @@ async function runSync(full, first) {
   $("refreshLabel").textContent = full ? "Reloading all…" : "Loading…";
   $("syncInfo").textContent = "Loading…";
   try {
+    const before = snapshot();
     const d = await invoke("sync_now", { full });
     lastSyncInfo = d.syncInfo;
     setData(d);
     show("main");
     if (first) loadSaved();
     refreshLengths(first);
+    celebrate(first ? null : before, first);
   } catch (e) {
     toast(String(e), "error");
     if (first) { renderSetup(); show("setup"); }
@@ -294,6 +356,78 @@ async function refreshLengths(force) {
   }
 }
 
+// ---------- "Since last time": what a refresh brought (cards in the bottom right) ----------
+// A short, happy moment after loading: new achievements, XP, a level up, and every new 100%.
+// Never blocks anything, goes away by itself, no sparks when Windows asks for less motion.
+function snapshot() {
+  if (!D) return null;
+  return {
+    unlocked: D.progress.achievementsUnlocked,
+    xp: D.level ? D.level.xp : 0,
+    level: D.level ? D.level.level : 0,
+    perfect: new Set(D.games.filter(g => g.total > 0 && g.unlocked === g.total).map(g => g.id)),
+  };
+}
+
+function celebrate(before, first = false) {
+  if (!D) return;
+  const L = D.level || { level: 0, xp: 0 }, P = D.progress, rank = rankOf(Math.max(1, L.level));
+  if (first) {
+    showCelebration({ kicker: [uiIcon("sparkle"), " Welcome"], title: `You're level ${L.level} · ${rank.name}`,
+      text: `${num(P.perfect)} game${P.perfect === 1 ? "" : "s"} at 100% and ${num(P.achievementsUnlocked)} achievements so far. Rarer achievements give more XP: let's level up.` });
+    return;
+  }
+  if (!before) return;
+  const gained = P.achievementsUnlocked - before.unlocked;
+  const xp = L.xp - before.xp;
+  if (gained > 0 || L.level > before.level) {
+    const up = L.level > before.level;
+    const newRank = up && rankOf(before.level).name !== rank.name;
+    showCelebration({
+      kicker: [uiIcon(up ? "zap" : "trendingUp"), up ? " Level up" : " Since last time"],
+      title: up ? `Level ${L.level}${newRank ? ` · new rank: ${rank.name}` : ""}` : `+${num(gained)} achievement${gained === 1 ? "" : "s"}`,
+      text: [gained > 0 && up ? `+${num(gained)} achievement${gained === 1 ? "" : "s"}` : "", xp > 0 ? `+${num(xp)} XP` : ""].filter(Boolean).join(" · ") || "Nice work.",
+      action: ["See progress", () => goTab("progress")] });
+  }
+  const fresh = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked === g.total && !before.perfect.has(g.id));
+  for (const g of fresh.slice(0, 2)) {
+    showCelebration({ gold: true, sparks: true, art: gameImg(g), kicker: [uiIcon("trophy"), " 100% complete"], title: g.name,
+      text: `Every achievement! +${num(g.xp)} XP in total. It's in your trophy case now.`, action: ["Open", () => openGame(g.id)] });
+  }
+}
+
+function showCelebration({ kicker, title, text, art, gold = false, sparks = false, action = null }) {
+  const box = $("celebrate");
+  if (box.children.length >= 3) box.firstElementChild.remove();
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timer = null;
+  const close = () => {
+    clearTimeout(timer);
+    if (calm) { card.remove(); return; }
+    card.classList.add("out");
+    setTimeout(() => card.remove(), 300);
+  };
+  const burst = sparks && !calm ? el("div", { className: "sparks", "aria-hidden": "true" }, ...Array.from({ length: 16 }, (_, i) => {
+    const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.3, dist = 50 + Math.random() * 70;
+    return el("i", { style: `--x:${Math.cos(angle) * dist}px;--y:${Math.sin(angle) * dist}px;--r:${Math.random() * 360}deg;--d:${Math.random() * 0.15}s` });
+  })) : null;
+  const card = el("div", { className: "cel-card" + (gold ? " gold" : ""), role: "status" },
+    el("button", { className: "icon-btn cel-close", type: "button", title: "Close", "aria-label": "Close", onclick: close }, uiIcon("x")),
+    art ? el("div", { className: "cel-art", style: `background-image:url(${JSON.stringify(art)})` }) : null,
+    burst,
+    el("div", { className: "cel-body" },
+      el("div", { className: "cel-kicker" }, ...[].concat(kicker)),
+      el("div", { className: "cel-title", textContent: title }),
+      text ? el("div", { className: "cel-text", textContent: text }) : null,
+      action ? el("div", { className: "cel-row" }, el("button", { className: "btn small" + (gold ? " primary" : ""), type: "button", textContent: action[0],
+        onclick: () => { close(); action[1](); } })) : null));
+  const later = () => { clearTimeout(timer); timer = setTimeout(close, 10000); };
+  card.addEventListener("mouseenter", () => clearTimeout(timer));
+  card.addEventListener("mouseleave", later);
+  box.append(card);
+  later();
+}
+
 function updateSyncInfo() {
   if (!syncing && D) $("syncInfo").textContent = "Updated " + ago(D.syncedAt);
 }
@@ -308,6 +442,10 @@ function setData(d) {
   byId = new Map(D.games.map(g => [g.id, g]));
   $("persona").textContent = D.persona || "Steam user";
   $("avatar").src = D.avatar || "logo.png";
+  if (D.level) {
+    const r = rankOf(D.level.level);
+    $("sideLevel").replaceChildren(el("span", { className: "tier", "data-tier": r.tier }, el("b", { textContent: `Lv ${D.level.level}` }), el("span", { textContent: r.name })));
+  }
   renderOverview();
   renderGoals();
   renderProgress();
@@ -348,59 +486,101 @@ function ring(frac, big, small) {
     el("div", { className: "ring-text" }, el("b", { textContent: big }), el("span", { textContent: small })));
 }
 
-/** The panel at the top of the Overview: overall progress, the main numbers and this week/month. */
+/** Bar color: white while playing, yellow from 90% (almost there), gold at 100%. */
+const barClass = f => f >= 1 ? "gold" : f >= 0.9 ? "close" : "";
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 6 ? "Late night grind" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+};
+
+/** The level row: hexagon badge, "Level 12 · Hunter" and the XP bar to the next level. */
+function levelRow(L, big = false) {
+  const r = rankOf(L.level);
+  return el("div", { className: "lvl-row", "data-tier": r.tier },
+    levelBadge(L.level, big ? "big" : ""),
+    el("div", { className: "lvl-info" },
+      el("div", { className: "lvl-title" },
+        el("b", {}, `Level ${L.level} · `, el("em", { textContent: r.name })),
+        el("span", { textContent: `${num(L.into)} / ${num(L.need)} XP` })),
+      el("div", { className: "xp-bar", title: `${num(L.need - L.into)} XP to level ${L.level + 1}` },
+        el("div", { style: `width:${(L.into / Math.max(1, L.need)) * 100}%` }))));
+}
+
+/** The panel at the top of the Overview: hello, your level, overall progress and this week. */
 function renderHero() {
   const P = D.progress, H = D.history || {};
   const achFrac = P.achievementsUnlocked / Math.max(1, P.achievementsTotal);
   const close = P.buckets[3] || 0; // 90-99%
   let line = `${num(P.perfect)} of ${num(P.withAchievements)} games are 100%.`;
-  if (close) line += ` ${num(close)} more ${close === 1 ? "is" : "are"} over 90%.`;
-  const stat = (big, label) => el("div", { className: "ov-stat" }, el("b", { textContent: big }), el("span", { textContent: label }));
-  const streak = H.streak ? `${H.streak} day${H.streak === 1 ? "" : "s"}` : "0 days";
+  if (close) line += ` ${num(close)} more ${close === 1 ? "is" : "are"} over 90%: so close!`;
+  const stat = (big, label, cls = "") => el("div", { className: "ov-stat " + cls }, el("b", {}, ...[].concat(big)), el("span", { textContent: label }));
+  const streak = H.streak ? `${H.streak} day${H.streak === 1 ? "" : "s"}` : "–";
+  // The game you played last, as a faded picture behind the panel.
+  const last = D.games.filter(g => !g.hidden && g.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
   $("ovHero").replaceChildren(
-    ring(achFrac, pct(achFrac), "of all achievements"),
-    el("div", { className: "ov-hero-main" },
-      el("h1", { textContent: D.persona ? `${D.persona}'s road to 100%` : "Your road to 100%" }),
-      el("p", { className: "muted", textContent: line }),
-      el("div", { className: "ov-stats" },
-        stat(`${num(P.perfect)} / ${num(P.withAchievements)}`, "games at 100%"),
-        stat(num(P.achievementsUnlocked), `of ${num(P.achievementsTotal)} achievements`),
-        stat(pct(P.averageCompletion), `average of ${num(P.started)} started games`),
-        stat(`${num(Math.round(P.totalMinutes / 60))} h`, "played"))),
-    H.thisMonth != null ? el("div", { className: "ov-momentum" },
-      el("div", { className: "muted small mom-title", textContent: "Achievements unlocked" }),
-      el("div", { className: "mom-row" }, el("span", { textContent: "This week" }), el("b", { textContent: num(H.thisWeek || 0) })),
-      el("div", { className: "mom-row" }, el("span", { textContent: "This month" }), el("b", { textContent: num(H.thisMonth || 0) })),
-      el("div", { className: "mom-row" }, el("span", {}, uiIcon("flame", "flame"), " Streak"), el("b", { textContent: streak })),
-      H.bestStreak ? el("div", { className: "muted small", textContent: `Best streak: ${H.bestStreak} days` }) : null) : null);
+    ...(last ? [el("div", { className: "hero-art", style: `background-image:url(${JSON.stringify(gameImg(last))})` })] : []),
+    el("div", { className: "hero-top" },
+      ring(achFrac, pct(achFrac), "of all achievements"),
+      el("div", { className: "hero-main" },
+        el("div", { className: "hero-kicker", textContent: greeting() + (D.persona ? `, ${D.persona}` : "") }),
+        el("h1", { textContent: "Your road to 100%" }),
+        el("p", { className: "muted", textContent: line }),
+        D.level ? levelRow(D.level) : null),
+      H.thisMonth != null ? el("div", { className: "ov-momentum" },
+        el("div", { className: "muted mom-title", textContent: "Achievements unlocked" }),
+        el("div", { className: "mom-row" }, el("span", { textContent: "This week" }), el("b", { textContent: num(H.thisWeek || 0) })),
+        el("div", { className: "mom-row" }, el("span", { textContent: "This month" }), el("b", { textContent: num(H.thisMonth || 0) })),
+        el("div", { className: "mom-row" }, el("span", {}, uiIcon("flame", "flame"), " Streak"), el("b", { textContent: streak })),
+        H.bestStreak ? el("div", { className: "muted small", textContent: `Best streak ever: ${H.bestStreak} day${H.bestStreak === 1 ? "" : "s"}` }) : null) : null),
+    el("div", { className: "ov-stats" },
+      stat([uiIcon("trophy"), ` ${num(P.perfect)}`], `of ${num(P.withAchievements)} games at 100%`, "gold"),
+      stat(num(P.achievementsUnlocked), `of ${num(P.achievementsTotal)} achievements`),
+      stat(pct(P.averageCompletion), `average of ${num(P.started)} started games`),
+      stat(`${num(Math.round(P.totalMinutes / 60))} h`, "played in total")));
 }
 
 let showAllNext = false;
+
+/** A big game card for "Jump back in": picture, Play button, progress, what's left. */
+function jumpCard(g) {
+  const left = g.total - g.unlocked;
+  const pic = cover(g, "cover");
+  pic.append(el("span", { className: "pct-badge", textContent: pct(g.pct) }), playFab(g));
+  return el("div", { className: "jcard", tabIndex: 0, role: "button", "aria-label": `${g.name}: ${pct(g.pct)}. Open details`,
+    onclick: () => openGame(g.id), onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) openGame(g.id); } },
+    pic,
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: g.name, title: g.name }),
+      bar(g.pct, barClass(g.pct)),
+      el("div", { className: "meta" },
+        el("span", {}, el("b", { textContent: num(left) }), left === 1 ? " achievement left" : " left"),
+        el("span", { textContent: ago(g.lastPlayed) }))));
+}
 
 function renderOverview() {
   const P = D.progress;
   renderHero();
 
-  const buckets = [["Not started", "#3a4652"], ["1–49%", "#e5604b"], ["50–89%", "#e5a84b"], ["90–99%", "#9bd46c"], ["100%", "#4cc38a"]];
+  // Not started = dark, then warmer, then the accent (90-99%), then gold (100%).
+  const buckets = [["Not started", "var(--panel3)", "var(--muted)"], ["1–49%", "color-mix(in srgb, var(--fill) 28%, var(--panel2))", "var(--text)"],
+    ["50–89%", "color-mix(in srgb, var(--fill) 62%, var(--panel2))", "var(--bg)"], ["90–99%", "color-mix(in srgb, var(--accent) 50%, var(--panel2))", "var(--text)"], ["100%", "var(--gold)", "#111"]];
   const sum = P.buckets.reduce((a, b) => a + b, 0) || 1;
-  $("dist").replaceChildren(...buckets.map(([label, color], i) => {
+  $("dist").replaceChildren(...buckets.map(([label, color, text], i) => {
     const n = P.buckets[i];
-    // The grey "Not started" part gets light text; the bright colors get dark text.
-    const text = i === 0 ? "#e6edf3" : "#0f1419";
-    return n ? el("div", { style: `flex:${n};background:${color};color:${text}`, title: `${label}: ${n}`, textContent: n / sum > 0.04 ? n : "" }) : null;
+    return n ? el("div", { style: `flex:${n};background:${color};color:${text}`, title: `${label}: ${n}`, textContent: n / sum > 0.06 ? n : "" }) : null;
   }).filter(Boolean));
   $("legend").replaceChildren(...buckets.map(([label, color], i) =>
     el("span", { style: `--c:${color}`, textContent: `${label}: ${P.buckets[i]}` })));
   $("distNote").textContent = `${P.withAchievements} games with achievements`;
 
-  // Keep going: unfinished games you played in the last 30 days, newest first.
+  // Jump back in: unfinished games you played in the last 30 days, newest first.
   const monthAgo = Date.now() / 1000 - 30 * 86400;
   const recent = D.games
     .filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.lastPlayed > monthAgo)
     .sort((a, b) => b.lastPlayed - a.lastPlayed)
     .slice(0, 4);
   $("continueBox").hidden = !recent.length;
-  $("continueList").replaceChildren(...recent.map(g => ovRow(g, `played ${ago(g.lastPlayed)}`)));
+  $("continueList").replaceChildren(...recent.map(jumpCard));
 
   // Play next: the easiest to finish, without the games already shown above.
   const shownIds = new Set(recent.map(g => g.id));
@@ -414,7 +594,7 @@ function renderOverview() {
   const notes = [];
   if (P.notLoaded) notes.push(`${P.notLoaded} game(s) could not be loaded yet and will be tried again at the next refresh.`);
   if (lastSyncInfo?.privateLeftOut) notes.push(`${lastSyncInfo.privateLeftOut} game(s) are private on Steam and are left out.`);
-  if (P.hidden) notes.push(`${P.hidden} hidden game(s) are not counted (All games → Hidden games to show them again).`);
+  if (P.hidden) notes.push(`${P.hidden} hidden game(s) are not counted (All games → Hidden, to show them again).`);
   $("syncNotice").hidden = !notes.length;
   $("syncNotice").textContent = notes.join(" ");
 }
@@ -434,12 +614,14 @@ function ovRow(g, note) {
     cover(g, "thumb"),
     el("div", { className: "info" },
       el("div", { className: "name", textContent: g.name, title: g.name }),
-      el("div", { className: "ov-bar" }, bar(g.pct, g.pct >= 0.9 ? "close" : ""), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
+      el("div", { className: "ov-bar" }, bar(g.pct, barClass(g.pct)), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
       el("div", { className: "meta", textContent: nextReason(g) })),
     el("div", { className: "ov-right" },
-      el("div", { className: "ov-pct", textContent: pct(g.pct) }),
+      el("div", { className: "pct-line" },
+        playFab(g, "row-play"),
+        el("div", { className: "ov-pct" + (g.pct >= 0.9 ? " close" : ""), textContent: pct(g.pct) })),
       leftBadge(g),
-      note ? el("div", { className: "muted small", textContent: note }) : null));
+      note ? el("div", { className: "muted small", textContent: note }) : xpChip(g.xpLeft, `XP you get for the rest of this game, ${num(g.xp)} XP in total`)));
 }
 
 // ---------- Goals ----------
@@ -574,32 +756,160 @@ function niceStep(raw) {
   return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw) || 10 * p;
 }
 
+const progUi = { trophiesAll: false, recentAll: false };
+const TROPHIES_SHOWN = 12, RECENT_SHOWN = 8;
+
+/** Achievement icon with a frame in its rarity color (a ✓ when Steam has no picture). */
+function achIcon(icon, percent, framed = true) {
+  const t = tierOf(percent);
+  const blank = () => el("div", { className: "ach-icon blank", textContent: "✓" });
+  if (!icon) return blank();
+  const img = el("img", { className: "ach-icon" + (framed && t ? " framed" : ""), src: icon, loading: "lazy", alt: "", "data-tier": framed && t ? t.key : null });
+  img.onerror = () => img.replaceWith(blank());
+  return img;
+}
+
 function renderProgress() {
   const H = D.history;
   const days = n => `${n} day${n === 1 ? "" : "s"}`;
+  renderLevelPanel();
+  renderTierPanel();
   $("histCards").replaceChildren(
-    card(H.streak ? el("span", {}, uiIcon("flame", "flame"), " " + days(H.streak)) : "–", "", H.streak ? "streak: achievements every day" : "no streak right now"),
+    card(H.streak ? el("span", {}, uiIcon("flame", "flame"), " " + days(H.streak)) : "–", "", H.streak ? "streak: achievements every day" : "unlock one today to start a streak"),
     card(days(H.bestStreak), "", "your best streak ever"),
     card(num(H.thisWeek), "", "achievements this week"),
     card(num(H.thisMonth), "", "achievements this month"),
     card(num(H.thisYear), "", "achievements this year"));
+  renderTrophies();
+  renderBadges();
+  renderRarest();
   renderMonthChart(H.months);
   $("monthTable").replaceChildren(...H.months.slice().reverse().map(m => el("tr", {},
     el("td", { textContent: monthName(m.key, true) }),
     el("td", { className: "num", textContent: num(m.achievements) }),
     el("td", { className: "num", textContent: num(m.perfectGames) }))));
 
-  $("recentList").replaceChildren(...(H.recent.length ? H.recent.map(r => {
-    const icon = r.icon ? el("img", { className: "ach-icon", src: r.icon, loading: "lazy", alt: "" }) : el("div", { className: "ach-icon blank", textContent: "✓" });
-    if (r.icon) icon.onerror = () => icon.replaceWith(el("div", { className: "ach-icon blank", textContent: "✓" }));
-    return el("div", { className: "recent", onclick: () => openGame(r.appid) },
-      icon,
+  const recent = progUi.recentAll ? H.recent : H.recent.slice(0, RECENT_SHOWN);
+  $("recentList").replaceChildren(...(H.recent.length ? [...recent.map(r =>
+    el("div", { className: "recent", onclick: () => openGame(r.appid) },
+      achIcon(r.icon, r.percent),
       el("div", { className: "text" },
         el("div", { className: "title", textContent: r.name }),
         el("div", { className: "desc", textContent: r.game })),
-      r.percent != null ? el("span", { className: "pct " + rarityClass(r.percent), textContent: r.percent.toFixed(1) + "%" }) : null,
-      el("span", { className: "muted small when", textContent: ago(r.time), title: dateStr(r.time) }));
-  }) : [el("div", { className: "empty", style: "border:none", textContent: "No unlocked achievements yet." })]));
+      tierChip(r.percent),
+      el("span", { className: "muted small when", textContent: ago(r.time), title: dateStr(r.time) }))),
+    H.recent.length > RECENT_SHOWN ? el("div", { className: "recent-more" }, moreButton(H.recent.length, progUi.recentAll, () => { progUi.recentAll = !progUi.recentAll; renderProgress(); }, "achievements")) : null].filter(Boolean)
+    : [el("div", { className: "empty", style: "border:none", textContent: "No unlocked achievements yet." })]));
+}
+
+/** Your level, rank, the XP bar and how XP works. */
+function renderLevelPanel() {
+  const L = D.level;
+  const box = $("levelPanel");
+  if (!L) { box.hidden = true; return; }
+  const r = rankOf(L.level);
+  const nextRank = RANKS.slice().reverse().find(([min]) => min > L.level);
+  box.dataset.tier = r.tier;
+  box.replaceChildren(
+    levelBadge(L.level, "big"),
+    el("div", { className: "lvl-main" },
+      el("div", { className: "hero-kicker", textContent: "Completionist level" }),
+      el("h2", {}, `Level ${L.level} · `, el("em", { textContent: r.name })),
+      el("div", { className: "xp-bar" }, el("div", { style: `width:${(L.into / Math.max(1, L.need)) * 100}%` })),
+      el("div", { className: "lvl-title" },
+        el("span", { textContent: `${num(L.into)} / ${num(L.need)} XP to level ${L.level + 1}` }),
+        el("span", { textContent: `${num(L.xp)} XP in total` })),
+      el("div", { className: "how" },
+        "Every achievement gives XP: the rarer, the more (Common 10, Uncommon 20, Rare 40, Epic 80, Legendary 150). Every game you get to 100% gives a bonus: harder games give more (25 to 250 XP).",
+        nextRank ? ` Next rank: ${nextRank[1]} at level ${nextRank[0]}.` : " You reached the highest rank.")));
+}
+
+/** How many of your achievements are Common, Uncommon, Rare, Epic and Legendary. */
+function renderTierPanel() {
+  const T = D.tiers;
+  const box = $("tierPanel");
+  if (!T) { box.hidden = true; return; }
+  const list = [["common", "Common", "50% +"], ["uncommon", "Uncommon", "20–50%"], ["rare", "Rare", "5–20%"], ["epic", "Epic", "1–5%"], ["legendary", "Legendary", "under 1%"]];
+  box.replaceChildren(
+    el("div", { className: "panel-head" }, el("h2", { textContent: "Your achievements by rarity" })),
+    el("div", { className: "tier-bar", role: "img", "aria-label": list.map(([k, label]) => `${label}: ${T[k] || 0}`).join(", ") },
+      ...list.filter(([k]) => T[k]).map(([k, label]) => el("div", { "data-tier": k, style: `flex:${T[k]}`, title: `${label}: ${num(T[k])}` }))),
+    el("div", { className: "tier-list" }, ...list.map(([k, label, range]) =>
+      el("div", { className: "tier-stat", "data-tier": k },
+        el("b", { textContent: num(T[k] || 0) }),
+        el("small", { textContent: label }),
+        el("span", { textContent: range })))),
+    el("div", { className: "muted small", textContent: `% = how many Steam players have the achievement. ${T.unknown ? `${num(T.unknown)} without numbers from Steam are not counted here.` : ""}`.trim() }));
+}
+
+/** Trophy case: every game you got to 100%, newest first. */
+function renderTrophies() {
+  const list = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked === g.total)
+    .sort((a, b) => (b.perfectAt || 0) - (a.perfectAt || 0) || a.name.localeCompare(b.name));
+  $("trophyNote").textContent = list.length ? `${num(list.length)} game${list.length === 1 ? "" : "s"} at 100% · newest first` : "";
+  const shown = progUi.trophiesAll ? list : list.slice(0, TROPHIES_SHOWN);
+  $("trophyCase").replaceChildren(...(list.length ? [...shown.map(g => {
+    const pic = cover(g, "cover");
+    return el("div", { className: "trophy", title: g.name, onclick: () => openGame(g.id) },
+      pic,
+      el("span", { className: "medal", textContent: "✓", title: "100%" }),
+      el("div", { className: "info" },
+        el("div", { className: "name", textContent: g.name }),
+        el("div", { className: "when", textContent: g.perfectAt ? `100% on ${dateStr(g.perfectAt)}` : "100%" })));
+  }), list.length > TROPHIES_SHOWN ? el("div", { className: "trophy-more" }, moreButton(list.length, progUi.trophiesAll, () => { progUi.trophiesAll = !progUi.trophiesAll; renderTrophies(); }, "games")) : null].filter(Boolean)
+    : [el("div", { className: "empty", style: "grid-column:1/-1" }, uiIcon("trophy", "gold"), " Your first 100% game will shine here. Overview → Play next shows the closest ones.")]));
+}
+
+/** Badges: milestones you keep forever. They never expire and you can't lose them. */
+function badgeList() {
+  const P = D.progress, H = D.history, T = D.tiers || {}, L = D.level || { level: 0 };
+  const hardDone = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked === g.total && g.difficulty != null && g.difficulty > 6.5).length;
+  const hoursPlayed = Math.round(P.totalMinutes / 60);
+  // [icon, tier color, name, what to do, current, target]
+  return [
+    ["trophy", "common", "First 100%", "Get every achievement in one game", P.perfect, 1],
+    ["trophy", "rare", "Collector", "10 games at 100%", P.perfect, 10],
+    ["crown", "legendary", "Completionist", "50 games at 100%", P.perfect, 50],
+    ["award", "common", "Getting started", "Unlock 100 achievements", P.achievementsUnlocked, 100],
+    ["award", "uncommon", "Hunter", "Unlock 1,000 achievements", P.achievementsUnlocked, 1000],
+    ["award", "epic", "Achievement machine", "Unlock 10,000 achievements", P.achievementsUnlocked, 10000],
+    ["gem", "epic", "Epic find", "Unlock an Epic achievement (1–5% of players)", (T.epic || 0) + (T.legendary || 0), 1],
+    ["gem", "legendary", "Legendary", "Unlock a Legendary achievement (under 1% of players)", T.legendary || 0, 1],
+    ["swords", "epic", "Hardcore", "100% a game rated Hard or Very hard", hardDone, 1],
+    ["flame", "uncommon", "On fire", "Unlock achievements 7 days in a row", H.bestStreak, 7],
+    ["flame", "legendary", "Unstoppable", "Unlock achievements 30 days in a row", H.bestStreak, 30],
+    ["zap", "rare", "Veteran", "Reach level 25", L.level, 25],
+    ["star", "legendary", "Master", "Reach level 75", L.level, 75],
+    ["clock", "uncommon", "Dedicated", "Play 1,000 hours", hoursPlayed, 1000],
+  ];
+}
+function renderBadges() {
+  const list = badgeList().map(([icon, tier, name, what, cur, target]) => ({ icon, tier, name, what, cur: Math.min(cur || 0, target), target, done: (cur || 0) >= target }));
+  // Earned first, then the closest ones.
+  list.sort((a, b) => b.done - a.done || b.cur / b.target - a.cur / a.target);
+  const earned = list.filter(b => b.done).length;
+  $("badgeNote").textContent = `${earned} of ${list.length} earned · badges stay yours forever`;
+  $("badgeList").replaceChildren(...list.map(b => el("div", { className: "badge " + (b.done ? "earned" : "locked"), "data-tier": b.tier,
+    title: b.done ? `${b.name}: earned` : `${b.name}: ${num(b.cur)} of ${num(b.target)}` },
+    el("div", { className: "badge-icon" }, uiIcon(b.icon)),
+    el("div", { className: "info" },
+      el("div", { className: "name" }, b.name, b.done ? el("span", { className: "badge-done", textContent: "✓", title: "Earned" }) : null),
+      el("div", { className: "meta", textContent: b.done ? b.what : `${b.what} · ${num(b.cur)} / ${num(b.target)}` }),
+      b.done ? null : bar(b.cur / b.target)))));
+}
+
+/** The rarest achievements you have (fewest players). */
+function renderRarest() {
+  const list = D.rarest || [];
+  $("rarestList").replaceChildren(...(list.length ? list.map(r => {
+    const t = tierOf(r.percent);
+    return el("div", { className: "rare-card", "data-tier": t ? t.key : null, title: r.description || r.name, onclick: () => openGame(r.appid) },
+      achIcon(r.icon, r.percent),
+      el("div", { className: "text" },
+        el("div", { className: "title", textContent: r.name }),
+        el("div", { className: "game", textContent: r.game }),
+        tierChip(r.percent)));
+  }) : [el("div", { className: "empty", style: "grid-column:1/-1", textContent: "No achievements with rarity numbers yet." })]));
 }
 
 /** Bar chart: achievements per month for the last 12 months (one series, so no legend). */
@@ -628,7 +938,7 @@ function renderMonthChart(months) {
       const showTip = () => {
         tip.replaceChildren(el("b", { textContent: monthName(m.key, true) }),
           el("div", { textContent: `${num(m.achievements)} achievement${m.achievements === 1 ? "" : "s"}` }),
-          m.perfectGames ? el("div", { textContent: `${m.perfectGames} game${m.perfectGames === 1 ? "" : "s"} to 100% ★` }) : null);
+          ...(m.perfectGames ? [el("div", { textContent: `${m.perfectGames} game${m.perfectGames === 1 ? "" : "s"} to 100% ★` })] : []));
         tip.hidden = false;
         const r = col.getBoundingClientRect(), p = plot.getBoundingClientRect();
         tip.style.left = `${r.left - p.left + r.width / 2}px`;
@@ -769,7 +1079,7 @@ function renderPlan() {
     : "No time yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours.";
   const nl = planUi.noLengthAll ? noLength : noLength.slice(0, NO_LENGTH_SHOWN);
   $("noLengthList").replaceChildren(...nl.map(lengthRow),
-    noLength.length > NO_LENGTH_SHOWN ? el("div", { className: "ov-more" }, moreButton(noLength.length, planUi.noLengthAll, () => { planUi.noLengthAll = !planUi.noLengthAll; renderPlan(); }, "games")) : null);
+    ...(noLength.length > NO_LENGTH_SHOWN ? [el("div", { className: "ov-more" }, moreButton(noLength.length, planUi.noLengthAll, () => { planUi.noLengthAll = !planUi.noLengthAll; renderPlan(); }, "games"))] : []));
 }
 
 /** The top panel: how much time you have (buttons), and what that gets you. */
@@ -901,30 +1211,88 @@ function lengthRow(g) {
 }
 
 // ---------- All games ----------
+// Grid of game pictures (default) or a table. Filter chips show how many games each has.
 let sortKey = "minutes", sortDir = -1;
+const GRID_STEP = 60; // tiles shown at once in the grid ("Show more" adds this many)
+const gamesUi = { filter: "ach", limit: GRID_STEP, view: "grid" };
+try { gamesUi.view = localStorage.getItem("completionist.gamesView") === "list" ? "list" : "grid"; } catch { }
+
+const GAME_FILTERS = [
+  ["ach", "With achievements", g => !g.hidden && g.total > 0],
+  ["todo", "Unfinished", g => !g.hidden && g.total > 0 && g.unlocked < g.total],
+  ["close", "Almost done", g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.pct >= 0.75, "75% or more, not 100% yet"],
+  ["easy", "Easy to 100%", g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.difficultyLeft != null && g.difficultyLeft <= 4.5, "Unfinished, and what you still need is easy"],
+  ["perfect", "100%", g => !g.hidden && g.total > 0 && g.unlocked === g.total],
+  ["all", "All games", g => !g.hidden],
+  ["hidden", "Hidden", g => g.hidden, "Games you hid: left out of all counts"],
+];
+// [key, direction, label]: the same keys as the table columns.
+const GAME_SORTS = [
+  ["minutes", -1, "Most played"], ["lastPlayed", -1, "Recently played"], ["pct", -1, "Completion (high to low)"],
+  ["pct", 1, "Completion (low to high)"], ["difficulty", 1, "Easiest first"], ["left", 1, "Least time left"],
+  ["xpLeft", -1, "Most XP to earn"], ["rarestLeft", -1, "Rarest left (most players)"], ["name", 1, "Name (A to Z)"],
+];
+
+function setGameFilter(key) { gamesUi.filter = key; gamesUi.limit = GRID_STEP; renderGames(); }
 
 function renderGames() {
   const q = $("search").value.toLowerCase();
-  const f = $("filter").value;
-  const rows = D.games.filter(g => {
-    if (q && !g.name.toLowerCase().includes(q)) return false;
-    if (f === "hidden") return g.hidden;
-    if (g.hidden) return false;
-    if (f === "ach") return g.total > 0;
-    if (f === "todo") return g.total > 0 && g.unlocked < g.total;
-    if (f === "perfect") return g.total > 0 && g.unlocked === g.total;
-    if (f === "easy") return g.total > 0 && g.unlocked < g.total && g.difficultyLeft != null && g.difficultyLeft <= 4.5;
-    return true;
-  });
+  const f = gamesUi.filter;
+  const match = g => !q || g.name.toLowerCase().includes(q);
+  const filterFn = (GAME_FILTERS.find(x => x[0] === f) || GAME_FILTERS[0])[2];
+  const rows = D.games.filter(g => match(g) && filterFn(g));
   rows.sort((a, b) => {
     if (sortKey === "name") return sortDir * a.name.localeCompare(b.name);
     const x = a[sortKey], y = b[sortKey];
-    if (x == null || y == null) return (x == null) - (y == null); // empty values always at the bottom
-    return sortDir * (x - y);
+    const empty = v => v == null || (sortKey === "pct" && v < 0); // no achievements = no %
+    if (empty(x) || empty(y)) return empty(x) - empty(y); // empty values always at the bottom
+    return sortDir * (x - y) || a.name.localeCompare(b.name);
   });
+
+  // Filter chips with counts (for the current search).
+  $("gameFilter").replaceChildren(...GAME_FILTERS.map(([key, label, fn, title]) => {
+    const n = D.games.filter(g => match(g) && fn(g)).length;
+    if (key === "hidden" && !n && f !== "hidden") return null;
+    return el("button", { type: "button", className: "fchip" + (key === f ? " on" : ""), role: "radio", "aria-checked": String(key === f),
+      title: title || "", onclick: () => setGameFilter(key) }, label, el("span", { className: "n", textContent: num(n) }));
+  }).filter(Boolean));
+
+  // Sort menu (also follows the table headers).
+  const sel = $("gameSort");
+  const opts = GAME_SORTS.map(([k, d, label]) => [`${k}:${d}`, label]);
+  const cur = `${sortKey}:${sortDir}`;
+  if (!opts.some(([v]) => v === cur)) {
+    const base = GAME_SORTS.find(([k]) => k === sortKey);
+    opts.push([cur, (base ? base[2] : sortKey) + " (reversed)"]);
+  }
+  sel.replaceChildren(...opts.map(([v, label]) => el("option", { value: v, textContent: label })));
+  sel.value = cur;
+
+  // View toggle: grid or list.
+  $("gameView").replaceChildren(...[["grid", "grid", "Pictures"], ["list", "list", "List"]].map(([key, icon, label]) =>
+    el("button", { type: "button", className: gamesUi.view === key ? "on" : "", role: "radio", "aria-checked": String(gamesUi.view === key),
+      title: label, "aria-label": label, onclick: () => {
+        gamesUi.view = key;
+        try { localStorage.setItem("completionist.gamesView", key); } catch { }
+        renderGames();
+      } }, uiIcon(icon))));
+
   $("gameCount").textContent = f === "hidden" && !rows.length
     ? "No hidden games. Open a game and click “Hide game” to hide it."
-    : `${rows.length} games`;
+    : `${num(rows.length)} game${rows.length === 1 ? "" : "s"}`;
+
+  const grid = gamesUi.view === "grid";
+  $("gameGrid").hidden = !grid;
+  $("gameTable").hidden = grid;
+  if (grid) {
+    const shown = rows.slice(0, gamesUi.limit);
+    $("gameGrid").replaceChildren(...(rows.length ? shown.map(gameTile) : [el("div", { className: "empty", style: "grid-column:1/-1", textContent: q ? `No games match “${$("search").value}”.` : "No games here." })]),
+      ...(rows.length > shown.length ? [el("button", { className: "btn grid-more", type: "button", textContent: `Show more (${num(rows.length - shown.length)} left)`,
+        onclick: () => { gamesUi.limit += GRID_STEP * 2; renderGames(); } })] : []));
+    $("rows").replaceChildren();
+    return;
+  }
+  $("gameGrid").replaceChildren();
   document.querySelectorAll("th[data-sort]").forEach(th => {
     th.classList.toggle("sorted", th.dataset.sort === sortKey);
     th.classList.toggle("asc", sortDir === 1);
@@ -945,6 +1313,28 @@ function renderGames() {
       el("td", { className: "num muted", textContent: dateStr(g.lastPlayed) }));
   }));
 }
+
+/** One game in the grid: picture with %, Play button, progress and what's left. */
+function gameTile(g) {
+  const perfect = g.total > 0 && g.unlocked === g.total;
+  const pic = cover(g, "cover");
+  if (g.total > 0) pic.append(el("span", { className: "pct-badge", textContent: perfect ? "★ 100%" : pct(g.pct) }));
+  pic.append(playFab(g));
+  const left = g.total - g.unlocked;
+  let meta;
+  if (!g.total) meta = el("span", { textContent: g.loaded ? "No achievements" : "Not loaded yet" });
+  else if (perfect) meta = el("span", { className: "gold-text", textContent: g.perfectAt ? `100% since ${dateStr(g.perfectAt)}` : "Every achievement" });
+  else meta = el("span", {}, el("b", { textContent: num(left) }), ` of ${num(g.total)} left`);
+  return el("div", { className: "gtile" + (perfect ? " perfect" : "") + (g.hidden ? " hidden-game" : ""), tabIndex: 0, role: "button",
+    "aria-label": `${g.name}${g.total ? `: ${pct(g.pct)}` : ""}. Open details`,
+    onclick: () => openGame(g.id), onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) openGame(g.id); } },
+    pic,
+    el("div", { className: "info" },
+      el("div", { className: "name", textContent: g.name, title: g.name }),
+      g.total ? bar(g.pct, barClass(g.pct)) : null,
+      el("div", { className: "meta" }, meta, perfect ? null : diffBadge(g.difficultyLeft ?? g.difficulty, { short: true }))));
+}
+
 document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
   const k = th.dataset.sort;
   // First click: names A→Z and difficulty easiest first; numbers biggest first.
@@ -952,8 +1342,13 @@ document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
   sortKey = k;
   renderGames();
 });
-$("search").oninput = renderGames;
-$("filter").onchange = renderGames;
+$("gameSort").onchange = () => {
+  const [k, d] = $("gameSort").value.split(":");
+  sortKey = k; sortDir = Number(d);
+  gamesUi.limit = GRID_STEP;
+  renderGames();
+};
+$("search").oninput = () => { gamesUi.limit = GRID_STEP; renderGames(); };
 
 // ---------- Game details ----------
 let openGameId = null;
@@ -996,14 +1391,20 @@ function renderGame(g, fresh) {
   if (fresh && g.loaded && !todo.length) gameUi.unlocked = true; // 100%: show what you got
 
   const stat = (label, value) => el("span", {}, label + " ", el("b", { textContent: value }));
+  const perfect = g.total > 0 && g.unlocked === g.total;
   const body = [
-    el("h2", { textContent: g.name }),
+    el("div", { className: "dlg-title" },
+      el("h2", { textContent: g.name }),
+      g.total ? el("div", { className: "dlg-big-pct" + (perfect ? " gold" : "") }, perfect ? "★ 100%" : pct(pctNow),
+        el("small", { textContent: perfect ? `${num(g.xp)} XP earned` : g.xpLeft ? `+${num(g.xpLeft)} XP to earn` : "" })) : null),
     el("div", { className: "dlg-stats" },
       stat("Playtime", hours(g.minutes)),
-      g.total ? stat("Achievements", `${g.unlocked} / ${g.total}  (${pct(pctNow)})`) : null,
+      g.total ? stat("Achievements", `${g.unlocked} / ${g.total}`) : null,
       g.left != null ? stat("Time left", "~" + fmtH(g.left)) : null,
       stat("Last played", dateStr(g.lastPlayed))),
-    g.total ? bar(pctNow, g.unlocked === g.total ? "gold big" : "big") : null,
+    g.total ? bar(pctNow, perfect ? "gold big" : pctNow >= 0.9 ? "close big" : "big") : null,
+    perfect ? el("div", { className: "perfect-banner" }, uiIcon("trophy"),
+      g.perfectAt ? `You got every achievement on ${dateStr(g.perfectAt)}. It's in your trophy case.` : "You got every achievement. It's in your trophy case.") : null,
     el("div", { className: "dlg-tiles" }, difficultyTile(g), timeTile(g)),
     gameUi.editTime ? timeEditor(g) : null,
     el("div", { className: "dlg-actions" }, ...gameButtons(g)),
@@ -1018,7 +1419,7 @@ function renderGame(g, fresh) {
     if (todo.length) {
       const shown = gameUi.allTodo ? todo : todo.slice(0, TODO_SHOWN);
       body.push(el("div", { className: "ach-head" }, el("h3", { textContent: `Still to do (${todo.length})` }),
-        el("span", { className: "muted small", textContent: "easiest first · % = players who have it" })));
+        el("span", { className: "muted small", textContent: "easiest first · % = players who have it · rarer = more XP" })));
       body.push(el("div", { className: "ach-list" }, ...shown.map(a => achRow(a, g))));
       if (todo.length > TODO_SHOWN) body.push(moreButton(todo.length, gameUi.allTodo, () => {
         gameUi.allTodo = !gameUi.allTodo;
@@ -1040,9 +1441,10 @@ function renderGame(g, fresh) {
   else if (fresh && g.total) loadGameFriends(g.id);
 }
 
-/** Store page, guides, goal and hide: one row of buttons. */
+/** Play, store page, guides, goal and hide: one row of buttons. Play is the main one. */
 function gameButtons(g) {
   const out = [
+    el("button", { className: "btn primary play-btn", title: "Opens the game in Steam (or offers to install it)", onclick: () => playGame(g) }, uiIcon("play"), "Play"),
     el("button", { className: "btn small", textContent: "Store page", onclick: () => call("open_store_page", { appid: g.id }).catch(() => { }) }),
   ];
   if (g.total) out.push(el("button", { className: "btn small", textContent: "Achievement guides",
@@ -1059,7 +1461,7 @@ function gameButtons(g) {
     onclick: async () => {
       try {
         setData(await call("set_hidden", { appid: g.id, hidden: !g.hidden }));
-        toast(g.hidden ? `${g.name} is shown again.` : `${g.name} is hidden. Find it under All games → Hidden games.`, "ok");
+        toast(g.hidden ? `${g.name} is shown again.` : `${g.name} is hidden. Find it under All games → Hidden.`, "ok");
         openGame(g.id);
       } catch { }
     } }));
@@ -1165,12 +1567,15 @@ function achRow(a, g) {
   const check = () => el("div", { className: "check", textContent: a.unlocked ? "✓" : "" });
   let icon = check();
   if (a.icon) {
-    icon = el("img", { className: "ach-icon", src: a.icon, loading: "lazy", alt: "" });
+    const t = a.unlocked ? tierOf(a.percent) : null; // a frame in the rarity color for what you have
+    icon = el("img", { className: "ach-icon" + (t ? " framed" : ""), src: a.icon, loading: "lazy", alt: "", "data-tier": t ? t.key : null });
     icon.onerror = () => icon.replaceWith(check());
   }
-  const right = a.unlocked
-    ? el("span", { className: "muted small", textContent: dateStr(a.unlockTime) })
-    : el("span", { className: "pct " + rarityClass(a.percent), textContent: a.percent == null ? "?" : a.percent.toFixed(1) + "%" });
+  const right = el("div", { className: "right" },
+    tierChip(a.percent),
+    a.unlocked
+      ? el("span", { className: "muted small", textContent: dateStr(a.unlockTime) })
+      : a.impossible ? null : el("span", { className: "muted small", textContent: `+${num(a.xp || 0)} XP` }));
   const title = el("div", { className: "title", textContent: a.name });
   if (a.maybeImpossible) title.append(el("span", { className: "tag warn", textContent: "maybe impossible",
     title: "Almost nobody has this. It may be broken or no longer available. If so, mark it as impossible." }));
@@ -1720,6 +2125,11 @@ function renderProfile() {
   if (p?.level != null) chips.push(chip(`Level ${p.level}`));
   if (p?.created) chips.push(chip(`On Steam since ${new Date(p.created * 1000).getFullYear()}`));
   if (p?.country) chips.push(chip(p.country));
+  if (isMe && D.level) {
+    const r = rankOf(D.level.level);
+    chips.push(el("span", { className: "tier", "data-tier": r.tier, title: "Your Completionist level (Progress tab)" },
+      el("b", { textContent: `Lv ${D.level.level}` }), el("span", { textContent: r.name })));
+  }
   if (isMe) chips.push(chip("This is you"));
   else if (f) chips.push(chip("Your friend"));
   const actions = [];
@@ -1879,8 +2289,33 @@ function renderSearchDrop() {
         el("div", { className: "meta", textContent: text }))), () => openSearchedProfile(text)));
   }
 
+  // Your own games: the ones you typed, or the ones you played last.
+  let gameHits = [];
+  if (!isLink && D) {
+    if (q) {
+      const starts = g => g.name.toLowerCase().startsWith(q) ? 0 : 1;
+      gameHits = D.games.filter(g => !g.hidden && g.name.toLowerCase().includes(q))
+        .sort((a, b) => starts(a) - starts(b) || b.lastPlayed - a.lastPlayed || b.minutes - a.minutes).slice(0, 6);
+    } else {
+      gameHits = D.games.filter(g => !g.hidden && g.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 4);
+    }
+    if (gameHits.length) {
+      parts.push(el("div", { className: "sd-head", textContent: q ? "Your games" : "Played last" }));
+      for (const g of gameHits) {
+        const perfect = g.total > 0 && g.unlocked === g.total;
+        parts.push(option(el("div", { className: "sd-row" },
+          cover(g, "sd-thumb"),
+          el("div", { className: "info" },
+            el("div", { className: "name", textContent: g.name }),
+            el("div", { className: "meta", textContent: g.total ? (perfect ? "Every achievement" : `${g.total - g.unlocked} of ${g.total} achievements left`) : hours(g.minutes) + " played" })),
+          g.total ? el("span", { className: "sd-pct" + (perfect ? " gold" : ""), textContent: perfect ? "★ 100%" : pct(g.pct) }) : null),
+          () => { closeSearchDrop(true); openGame(g.id); }));
+      }
+    }
+  }
+
   if (!friendsData) {
-    if (!isLink) parts.push(el("div", { className: "sd-note" },
+    if (!isLink && !q) parts.push(el("div", { className: "sd-note" },
       "Load your friends in the ", el("b", { textContent: "Friends" }), " tab to see them here."));
   } else if (!isLink) {
     const rank = f => f.playing ? 0 : f.state > 0 ? 1 : 2;
@@ -1888,8 +2323,8 @@ function renderSearchDrop() {
       .filter(f => !q || f.name.toLowerCase().includes(q))
       .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
     if (list.length) {
-      parts.push(el("div", { className: "sd-head", textContent: q ? `Friends called “${text}”` : `Your friends (${list.length})` }));
-      for (const f of list.slice(0, 60)) {
+      parts.push(el("div", { className: "sd-head", textContent: q ? "Friends" : `Your friends (${list.length})` }));
+      for (const f of list.slice(0, q ? 8 : 60)) {
         parts.push(option(el("div", { className: "sd-row" },
           avatarWithDot(f),
           el("div", { className: "info" },
@@ -1897,10 +2332,12 @@ function renderSearchDrop() {
             el("div", { className: "status " + statusClass(f), textContent: statusText(f) }))),
           () => { closeSearchDrop(true); openProfile(f.steamId); }));
       }
-    } else {
-      parts.push(el("div", { className: "sd-note", textContent: friendsData.friends.length
-        ? `None of your friends is called “${text}”.` : "Your friends list is empty or private." }));
+    } else if (!friendsData.friends.length) {
+      parts.push(el("div", { className: "sd-note", textContent: "Your friends list is empty or private." }));
     }
+  }
+  if (q && !isLink && !searchDrop.items.length) {
+    parts.push(el("div", { className: "sd-note", textContent: `No game or friend called “${text}”.` }));
   }
   parts.push(el("div", { className: "sd-foot" },
     "Anyone else: paste their profile link ", el("code", { textContent: "steamcommunity.com/id/..." }), " or SteamID (17 numbers)."));
@@ -1960,8 +2397,18 @@ $("playerSearchForm").onsubmit = e => {
   if (pick) { pick.run(); return; }
   if (!text) return;
   if (looksLikeProfile(text)) { openSearchedProfile(text); return; }
-  toast("No friend with that name. For anyone else, paste their Steam profile link or SteamID.", "error");
+  toast("No game or friend with that name. For anyone else, paste their Steam profile link or SteamID.", "error");
 };
+// Ctrl+K (or "/" when you're not typing somewhere) jumps to the search box, like in many apps.
+window.addEventListener("keydown", e => {
+  if ($("main").classList.contains("hidden") || document.querySelector("dialog[open]")) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable;
+  if ((e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") || (e.key === "/" && !typing && !e.ctrlKey && !e.altKey)) {
+    e.preventDefault();
+    $("playerSearch").focus();
+    $("playerSearch").select();
+  }
+});
 
 // ---------- Discover (games to buy) ----------
 let suggestions = null;   // { created, items } or null

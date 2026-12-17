@@ -3,6 +3,7 @@
 pub mod dashboard;
 pub mod friends;
 pub mod history;
+pub mod level;
 pub mod suggest;
 pub mod openid;
 pub mod pool;

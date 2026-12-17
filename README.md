@@ -6,15 +6,15 @@
 
 <p align="center">
   <b>Your road to 100% in every Steam game.</b><br>
-  A free Windows app that shows all your Steam achievements in one place, tells you which games are easiest
-  to finish, and plans your week so you actually get there.
+  A free Windows app that shows all your Steam achievements in one place, levels you up for every one you unlock,
+  tells you which games are easiest to finish, and plans your week so you actually get there.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Flurkel/completionist/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/Flurkel/completionist?label=version&color=4cc38a"></a>
-  <a href="https://github.com/Flurkel/completionist/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Flurkel/completionist/total?color=f2b544"></a>
-  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-243444">
-  <img alt="Free" src="https://img.shields.io/badge/price-free-4cc38a">
+  <a href="https://github.com/Flurkel/completionist/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/Flurkel/completionist?label=version&color=ffc82c"></a>
+  <a href="https://github.com/Flurkel/completionist/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Flurkel/completionist/total?color=28282d"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-111111">
+  <img alt="Free" src="https://img.shields.io/badge/price-free-ffc82c">
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/overview.jpg" alt="The Overview: your total completion, the games you are playing now and the games that are easiest to finish">
+  <img src="docs/screenshots/overview.jpg" alt="The Overview: your level, your total completion, the games you played lately and the games that are easiest to finish">
 </p>
 
 ## Why Completionist?
@@ -39,6 +39,7 @@ Steam shows your achievements one game at a time. Completionist puts them all to
 question every completionist has: **which game can I get to 100% next, and when?**
 
 - **Sign in with Steam and you are done.** No API key, no password, nothing to pay.
+- **Level up while you play.** Every achievement gives XP, and rare ones give more. Earn badges and fill your trophy case.
 - **Every game gets a difficulty from 1 to 10**, based on how rare its hardest achievement is.
 - **Tips on what to play next**: games that are almost done, where the missing achievements are not too rare.
 - **A plan for your week**: tell it how much time you have, and it shows which games you can finish and when.
@@ -47,25 +48,31 @@ question every completionist has: **which game can I get to 100% next, and when?
 
 | | |
 |---|---|
-| **Overview** | Your total completion, games at 100%, this week and month, your streak, the games you are playing now and "Play next" tips. |
-| **Difficulty 1-10** | For every game, from how rare its hardest achievement is (plus a little extra for a long grind). Filter on "Easy to 100%". |
-| **Game details** | Missing achievements, easiest first, with how many players have them. Guide buttons (YouTube / Google) for every achievement, and which friends own the game. |
+| **Overview** | Your level and XP, total completion, games at 100%, this week and month, your streak, the games you played lately ("Jump back in") and "Play next" tips. |
+| **Levels and rarity** | Every achievement has a rarity, like loot: Common, Uncommon, Rare, Epic or Legendary. Rarer achievements give more XP, and every 100% game gives a bonus. Climb from Rookie to Legend. |
+| **Progress** | A trophy case with every game you got to 100%, badges that stay yours forever, your rarest achievements, your achievements by rarity, streaks and achievements per month. |
+| **All games** | Every game as a picture with its %, or as a table. Filter with one click: Unfinished, Almost done, Easy to 100%, 100%. |
+| **Game details** | Missing achievements, easiest first, with their rarity and XP. Guide buttons (YouTube / Google) for every achievement, which friends own the game, and a Play button that starts it in Steam. |
+| **Difficulty 1-10** | For every game, from how rare its hardest achievement is (plus a little extra for a long grind). |
 | **Plan** | Click how many hours you play on weekdays and in the weekend. You get your week, day by day, and the date each game reaches 100%. Mark a game "Play first" or "Not now". |
 | **Game lengths** | How long a game takes to 100%: your own time, the middle value of other players, or data from IGDB. |
-| **Progress** | Streaks, this week / month / year, achievements per month, and what you unlocked recently. |
 | **Goals** | "Unlock 30 achievements this month" or "100% this game", with a new game as a reward. |
 | **Friends** | What your friends play, compare achievements, open their profile, and find multiplayer games you **all** own ("Play together"). |
 | **Discover** | Games like the ones you love, with achievements and good reviews. Also free games, and games you own but never played. |
 | **Profiles** | Look up any Steam player by profile link and see their games and completion. |
-| **Your look** | Themes, accent color, background picture, text size and compact mode. Mouse back/forward buttons work everywhere. |
+| **Your look** | Black, Slate, Midnight, Steam blue and Light themes, accent color, background picture, text size and compact mode. Search everything with Ctrl+K. Mouse back/forward buttons work everywhere. |
 
 <p align="center">
-  <img src="docs/screenshots/plan.jpg" width="49%" alt="Plan tab: pick your hours per day and see your week">
-  <img src="docs/screenshots/game.jpg" width="49%" alt="Game details: difficulty, time to 100% and the missing achievements">
+  <img src="docs/screenshots/progress.jpg" width="49%" alt="Progress tab: your level, achievements by rarity and the trophy case">
+  <img src="docs/screenshots/games.jpg" width="49%" alt="All games: every game as a picture with its completion">
 </p>
 <p align="center">
-  <img src="docs/screenshots/progress.jpg" width="49%" alt="Progress tab: streaks and achievements per month">
+  <img src="docs/screenshots/game.jpg" width="49%" alt="Game details: Play button, difficulty, time to 100% and the missing achievements">
+  <img src="docs/screenshots/plan.jpg" width="49%" alt="Plan tab: pick your hours per day and see your week">
+</p>
+<p align="center">
   <img src="docs/screenshots/discover.jpg" width="49%" alt="Discover tab: games you might like">
+  <img src="docs/screenshots/together.jpg" width="49%" alt="Play together: multiplayer games you and your friends all own">
 </p>
 
 ## Download and install
@@ -118,6 +125,11 @@ Games with very many achievements get a small extra for the grind.
 Your own time first. Then the middle value of what other Completionist players typed in (when at least 3 players did),
 then [IGDB](https://www.igdb.com/). You can always type in your own time.
 
+**How do levels and XP work?**
+Every achievement gives XP by how rare it is: Common (50% of players or more) 10 XP, Uncommon 20, Rare 40,
+Epic (1-5%) 80 and Legendary (under 1%) 150. Every game you get to 100% gives a bonus of 25 to 250 XP: harder
+games give more. Each level needs a bit more XP than the last one.
+
 **How does the plan work?**
 You pick your hours per day. Short games are played in one go on weekdays, long games in parts, mostly in the
 weekend. "Play first" gives a game half of your time every day; "Not now" leaves it out.
@@ -143,12 +155,13 @@ cargo tauri build         # installer in target\release\bundle\nsis
 
 How the code is organised:
 
-- `src/`: the Rust side (Steam Web API, sign-in through Steam OpenID, sync, stats, difficulty, plan, friends, server connection).
+- `src/`: the Rust side (Steam Web API, sign-in through Steam OpenID, sync, stats, difficulty, levels and XP, friends, server connection).
 - `ui/`: the app window in plain HTML, CSS and JavaScript (no build step).
 - `supabase/`: the small server (database tables and edge functions for sign-in, Steam requests and game lengths).
 - `icons/logo.svg`: the logo. All icon sizes are made from it.
 
 Built with [Tauri 2](https://tauri.app/) and Rust. Game length data from [IGDB](https://www.igdb.com/).
+Font: [Outfit](https://fonts.google.com/specimen/Outfit) (SIL Open Font License). Icons based on [Lucide](https://lucide.dev/) (ISC License).
 
 ---
 

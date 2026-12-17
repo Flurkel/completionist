@@ -1,16 +1,8 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs>
-<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c4055"/><stop offset="1" stop-color="#18232f"/></linearGradient>
-<linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dbe4ee"/></linearGradient>
-<radialGradient id="gold" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#ffe49a"/><stop offset=".55" stop-color="#f2b544"/><stop offset="1" stop-color="#d08a1e"/></radialGradient>
-<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f2b544" stop-opacity=".45"/><stop offset="1" stop-color="#f2b544" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="512" height="512" rx="116" fill="url(#tile)"/>
-<rect x="6" y="6" width="500" height="500" rx="110" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width="4"/>
-<g transform="translate(91.5 84.5) scale(3.5)">
-<circle cx="72" cy="72" r="24" fill="url(#glow)"/>
-<path d="M43.49 25.12A15 15 0 1 0 30.31 43.94" fill="none" stroke="url(#ink)" stroke-width="11" stroke-linecap="round"/>
-<path d="M80 16L20 84" stroke="url(#ink)" stroke-width="11" stroke-linecap="round"/>
-<circle cx="72" cy="72" r="12" fill="url(#gold)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<rect width="100" height="100" rx="22.5" fill="#111111"/>
+<g transform="translate(13.92 12.92) scale(.78)">
+<path d="M38.4 18.63A14 14 0 1 0 38.4 37.37" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+<path d="M78 18L22 82" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+<circle cx="70" cy="70" r="13" fill="#ffc82c"/>
 </g>
 </svg>
