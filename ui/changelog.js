@@ -11,6 +11,19 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.5.0-beta.5",
+    date: "2026-12-18",
+    title: "Lighter on the server",
+    changes: [
+      { id: "idle-no-calls", type: "better", title: "No server calls while you don't use the app",
+        text: "The app asked the server every few minutes, also when it was minimized or started with Windows and you never looked at it. Now it only asks while you use the window, and right away when you come back to it. Nothing changes for you, but the free server can now handle many more players." },
+      { id: "db-size-note", type: "changed", only: "admin", title: "Database size explained",
+        text: "Admin panel → Overview → Server usage now says that about 12 MB of the database is Supabase's own system data, there even with 0 players. A player adds only about 25 KB a year." },
+      { id: "bell-later", type: "problem", only: "admin", title: "The bell updates when you come back",
+        text: "Because the app no longer asks the server while you don't use it, the bell and the answers badge update when you come back to the window, not while it is minimized." },
+    ],
+  },
+  {
     version: "0.5.0-beta.4",
     date: "2026-12-17",
     title: "Help & feedback: talk to the team from the app",

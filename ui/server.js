@@ -1,7 +1,8 @@
 "use strict";
 // Completionist — the Completionist server, as the window sees it.
 //  - hello(): your role, the switches, messages from the team and new replies to your tickets.
-//    Asked when the app starts, every 10 minutes (3 for admins) and when you come back to the window.
+//    Asked when the app starts, when you come back to the window, and every 10 minutes (3 for
+//    admins) but only while you use the window (minimized or idle for 15 minutes: no calls).
 //  - feature(key): parts of the app the team can turn off without an update (unknown keys = on).
 //  - Messages from the team as bars under the top bar, the badge on the Help button, the admin bell.
 //  - Error reports, only when you turned them on (Settings → App): errors in this window, crashes
@@ -62,10 +63,20 @@
       render();
       // New role (a tester code, or an admin changed it): beta.js shows the right menu items.
       if (live.connected && live.role !== roleBefore) document.dispatchEvent(new Event("role-changed"));
-      clearTimeout(timer);
-      if (started) timer = setTimeout(hello, isAdmin() ? EVERY_ADMIN : EVERY);
+      schedule();
     })();
     return asking;
+  }
+
+  // Only ask on the timer while you use the window. A minimized app (or one started with
+  // Windows that you never look at) asks nothing: every question is a server call, and the
+  // free plan has 500,000 a month for everyone together. Coming back to the window asks again.
+  const IDLE_AFTER = 15 * 60_000;
+  let lastUsed = Date.now();
+  const inUse = () => !document.hidden && (document.hasFocus() || Date.now() - lastUsed < IDLE_AFTER);
+  function schedule() {
+    clearTimeout(timer);
+    if (started) timer = setTimeout(() => (inUse() ? hello() : schedule()), isAdmin() ? EVERY_ADMIN : EVERY);
   }
 
   async function start() {
@@ -87,9 +98,15 @@
     render();
   });
   // Back in the window after a while: ask again (new replies, new tickets).
-  window.addEventListener("focus", () => {
+  const comeBack = () => {
+    if (document.hidden) return;
+    lastUsed = Date.now();
     if (started && !asking && Date.now() - live.at > 2 * 60_000) hello();
-  });
+  };
+  window.addEventListener("focus", comeBack);
+  document.addEventListener("visibilitychange", comeBack);
+  // Clicks and keys count as using the window (focus alone may not change for hours).
+  for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, () => { lastUsed = Date.now(); }, { passive: true, capture: true });
 
   // ---------- Showing it ----------
   function render() {

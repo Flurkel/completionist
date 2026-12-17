@@ -419,8 +419,8 @@
       el("div", { className: "meter-list" },
         meterRow("Steam requests today", u.steamToday, L.steamPerDay, compact, "Steam allows 100,000 requests a day for the server's key."),
         meterRow("Server calls this month", u.functionsMonth, L.functionsPerMonth, compact, "The Supabase free plan allows 500,000 function calls a month."),
-        meterRow("Database size", u.databaseBytes, L.databaseBytes, bytes, `The Supabase free plan allows 500 MB. Screenshots use ${bytes(u.shotsBytes)} of it.`)),
-      el("p", { className: "muted small", textContent: `Steam requests this month: ${num(Number(u.steamMonth) || 0)} · Screenshots: ${bytes(u.shotsBytes)} · Limit per player: ${num(Number(L.playerPerDay) || 0)} Steam requests a day` }));
+        meterRow("Database size", u.databaseBytes, L.databaseBytes, bytes, `The Supabase free plan allows 500 MB. About 12 MB of it is Supabase's own system data, even without players. Screenshots use ${bytes(u.shotsBytes)}.`)),
+      el("p", { className: "muted small", textContent: `Database: about 12 MB is Supabase's own system data (there even with 0 players); a player adds only about 25 KB a year, a screenshot 0.2 to 2 MB. Steam requests this month: ${num(Number(u.steamMonth) || 0)} · Screenshots: ${bytes(u.shotsBytes)} · Limit per player: ${num(Number(L.playerPerDay) || 0)} Steam requests a day` }));
   }
   function meterRow(name, value, limit, fmt, about) {
     value = Number(value) || 0;
