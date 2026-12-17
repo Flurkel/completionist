@@ -1,4 +1,4 @@
-/* Completionist — admin panel, What's new, tour, update button, beta badge. */
+/* Completionist — What's new, tour, update button, beta badge, privacy window. (Admin panel: server.css.) */
 
 /* ---------- Top bar ---------- */
 .beta-badge {
@@ -62,17 +62,7 @@ dialog.news-dlg { width: min(720px, 94vw); }
 }
 .change .note:focus { outline: none; border-color: var(--accent); }
 
-/* ---------- Admin panel ---------- */
-dialog.admin-dlg { width: min(680px, 94vw); }
-.admin-dlg .set-body section:first-of-type { border-top: none; }
-.admin-dlg section > p { margin: 0 0 8px; }
-.admin-update { align-items: center; flex-wrap: wrap; }
-.people { display: flex; flex-direction: column; gap: 4px; }
-.person { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--panel2); border-radius: var(--radius-sm); }
-.person .role-chip { margin: 0; vertical-align: 0; }
-.person .spacer { flex: 1; }
-.admin-dlg .row select { flex: none; }
-.save-row { align-items: center; }
+/* (The admin panel is a page now: ui/server.css.) */
 
 /* ---------- Tour ---------- */
 dialog.tour-dlg {

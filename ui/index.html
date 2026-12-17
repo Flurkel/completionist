@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="difficulty.css">
 <link rel="stylesheet" href="features.css">
 <link rel="stylesheet" href="beta.css">
+<link rel="stylesheet" href="server.css">
 <script src="settings.js"></script>
 </head>
 <body>
@@ -127,7 +128,9 @@
         <span class="caret">▴</span>
         <div class="menu" id="profileMenu">
           <button id="btnMyProfile"><span data-icon="user"></span> Profile</button>
-          <button id="btnAdmin" hidden><span data-icon="shield"></span> Admin panel</button>
+          <button id="btnAdmin" hidden><span data-icon="shield"></span> <span id="btnAdminLabel">Admin panel</span></button>
+          <button id="btnHelpMenu"><span data-icon="messageSquare"></span> Help &amp; feedback</button>
+          <button id="btnJoinBeta" hidden><span data-icon="flask"></span> Join the beta</button>
           <button id="btnWhatsNew"><span data-icon="sparkle"></span> What's new</button>
           <button id="btnSettingsMenu"><span data-icon="sliders"></span> Settings</button>
           <button id="btnLegal"><span data-icon="lock"></span> Privacy &amp; terms</button>
@@ -150,6 +153,8 @@
       <div class="spacer"></div>
       <button class="btn small update-pill" id="updatePill" hidden></button>
       <span class="sync-info muted small" id="syncInfo"></span>
+      <button class="btn ghost gear-btn top-icon" id="btnHelp" title="Help &amp; feedback: report a bug or send an idea" aria-label="Help and feedback"><span data-icon="messageSquare"></span><span class="top-badge" id="helpBadge" hidden></span></button>
+      <button class="btn ghost gear-btn top-icon" id="btnBell" title="Admin panel" aria-label="Admin panel: new tickets and errors" hidden><span data-icon="bell"></span><span class="top-badge" id="bellBadge" hidden></span></button>
       <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
       <div class="refresh-split" id="refreshSplit">
         <button class="btn refresh-main" id="btnRefresh" title="Load new achievements from Steam"><span data-icon="refresh"></span><span id="refreshLabel">Refresh</span></button>
@@ -159,6 +164,8 @@
         </div>
       </div>
     </header>
+    <!-- Messages from the Completionist team (server.js) -->
+    <div class="note-bars" id="noteBars" hidden></div>
 
     <main>
       <!-- OVERVIEW -->
@@ -403,6 +410,32 @@
         </div>
         <div id="suggestList"></div>
       </section>
+
+      <!-- HELP & FEEDBACK (help.js; not a tab button: top bar speech bubble or the profile menu) -->
+      <section id="tab-help" class="tab hidden">
+        <div class="page-head">
+          <div>
+            <h1>Help &amp; feedback</h1>
+            <p class="muted">Found a bug? Have an idea or a question? Tell the team. Answers show up under “My tickets”.</p>
+          </div>
+        </div>
+        <div class="subtabs" id="helpTabs" role="tablist" aria-label="Help and feedback"></div>
+        <div id="helpBody"></div>
+      </section>
+
+      <!-- ADMIN / BETA PANEL (admin.js; profile menu, or the bell for admins) -->
+      <section id="tab-admin" class="tab hidden">
+        <div class="page-head">
+          <div>
+            <h1 id="adminTitle">Admin panel</h1>
+            <p class="muted" id="adminLead"></p>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn small" id="adminReload" title="Load the newest data from the server" hidden><span data-icon="refresh"></span> Reload</button>
+        </div>
+        <div class="subtabs" id="adminTabs" role="tablist" aria-label="Admin panel" hidden></div>
+        <div id="adminBody"></div>
+      </section>
     </main>
   </div>
 </div>
@@ -459,63 +492,10 @@
   <div class="news-versions" id="newsVersions"></div>
   <div class="set-body" id="newsBody"></div>
   <div class="set-foot">
-    <button class="btn" id="newsCopy" hidden>Copy my feedback</button>
+    <span class="muted small" id="newsNote"></span>
     <span class="spacer"></span>
     <button class="btn" id="newsTour"><span data-icon="play"></span> Take the tour</button>
     <button class="btn primary" data-close>Close</button>
-  </div>
-</dialog>
-
-<!-- ============ ADMIN PANEL ============ -->
-<dialog id="adminDlg" class="admin-dlg">
-  <div class="set-head">
-    <h2>Admin panel <span class="role-chip" id="adminRole"></span></h2>
-    <button class="dlg-close" data-close title="Close">✕</button>
-  </div>
-  <div class="set-body">
-    <p class="notice-box" id="adminNotice" hidden></p>
-    <section>
-      <h3>Version</h3>
-      <p class="muted small" id="adminVersion"></p>
-      <div class="seg" id="adminChannel"></div>
-      <div class="row admin-update">
-        <button class="btn primary" id="adminUpdateBtn" hidden></button>
-        <span class="muted small" id="adminUpdateText"></span>
-      </div>
-    </section>
-    <section>
-      <h3>Test the changes</h3>
-      <p class="muted small">See what changed in this version, try it with the tour, and say what you think of every change.</p>
-      <div class="row">
-        <button class="btn" id="adminNews">What's new in this version</button>
-        <button class="btn" id="adminTour"><span data-icon="play"></span> Start the tour</button>
-      </div>
-    </section>
-    <section>
-      <h3>Feedback</h3>
-      <p class="muted small" id="adminFeedbackText"></p>
-      <div class="row">
-        <button class="btn" id="adminCopy">Copy my feedback</button>
-        <button class="btn ghost" id="adminFolder">Open the feedback folder</button>
-      </div>
-    </section>
-    <section id="adminTesters" hidden>
-      <h3>Testers</h3>
-      <p class="muted small">Testers can load test versions and give feedback. Admins can also add and remove testers.</p>
-      <div class="people" id="adminPeople"></div>
-      <div class="row">
-        <input id="adminLink" placeholder="Steam profile link of the new tester">
-        <select id="adminNewRole">
-          <option value="testers">as tester</option>
-          <option value="admins">as admin</option>
-        </select>
-        <button class="btn" id="adminAdd">Add</button>
-      </div>
-      <div class="row save-row">
-        <button class="btn primary" id="adminSave" disabled>Save the list on GitHub</button>
-        <span class="muted small" id="adminSaveText"></span>
-      </div>
-    </section>
   </div>
 </dialog>
 
@@ -541,6 +521,9 @@
 
 <script src="legal.js"></script>
 <script src="app.js"></script>
+<script src="server.js"></script>
+<script src="help.js"></script>
+<script src="admin.js"></script>
 <script src="changelog.js"></script>
 <script src="beta.js"></script>
 </body>

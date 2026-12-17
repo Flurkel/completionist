@@ -1,8 +1,9 @@
 /* Completionist — "Privacy & terms" window.
  *
  * Window.Legal.open("privacy" | "terms")  shows the texts (profile menu, setup screen).
- * Window.Legal.gate()                     asks to accept them (users who set up the app
- *                                         before the terms existed). Resolves true when accepted.
+ * Window.Legal.gate(changed)              asks to accept them (users who set up the app before
+ *                                         the terms existed, or before they changed: `changed`).
+ *                                         Resolves true when accepted.
  *
  * When the texts change a lot, raise TERMS_VERSION in src/server.rs: then everyone is asked
  * again. Keep PRIVACY.md (GitHub) the same as the privacy text here.
@@ -11,7 +12,7 @@
   const tauri = window.__TAURI__;
   const invoke = (cmd, args) => tauri ? tauri.core.invoke(cmd, args) : Promise.reject("Not in the app.");
   const $ = id => document.getElementById(id);
-  const UPDATED = "16 December 2026";
+  const UPDATED = "17 December 2026";
 
   const PRIVACY = `
     <p class="legal-date">Last changed: ${UPDATED}</p>
@@ -19,8 +20,9 @@
       <b>The short version</b>
       <ul>
         <li>The app never asks for your Steam password. You sign in on Steam's own website.</li>
-        <li>Almost everything stays on your computer.</li>
-        <li>The Completionist server keeps only: your SteamID, Steam name and picture, the game times you type in, and how many Steam requests you made per day.</li>
+        <li>Your games, achievements, goals and settings stay on your computer.</li>
+        <li>The Completionist server keeps your account (SteamID, Steam name and picture), your app and Windows version, the days you used the app, the game times you type in, and what you send yourself: bug reports, ideas, questions, votes and tester feedback.</li>
+        <li>Error reports are only sent if you turn them on.</li>
         <li>No ads, no tracking, no selling of data. Ever.</li>
         <li>You can see and delete your server data at any time (buttons at the bottom).</li>
       </ul>
@@ -50,18 +52,34 @@
     <h3>The Completionist server</h3>
     <p>The server runs on Supabase, in Frankfurt (Germany, EU). When you sign in with Steam, it saves:</p>
     <ul>
-      <li><b>Your account:</b> SteamID, Steam name, link to your Steam picture, when you first signed in and when you last used the app.</li>
+      <li><b>Your account:</b> SteamID, Steam name, link to your Steam picture, when you first signed in and when you last used the app, and your role (player, tester or admin).</li>
+      <li><b>Your app:</b> the app version, the Windows version (like "Windows 11, build 26100") and the update channel (normal or beta). This shows which versions are used and helps to fix bugs.</li>
+      <li><b>The days you used the app</b> (only the date, kept for about 13 months), to see how many people use the app.</li>
       <li><b>Game times you type in</b> (hours to 100%), per game. Other players only see the middle value of all players and how many players entered a time. They never see your name or SteamID next to your time.</li>
       <li><b>How many Steam requests you made per day</b>, to keep everyone within the daily limit.</li>
     </ul>
-    <p>It also saves used sign-in codes for one day (without your SteamID), so nobody can use the same sign-in twice.</p>
-    <p>Like every website, the server keeps short technical logs (IP address, time, and which address was asked,
-    which can contain your SteamID). Only Flurkel and Supabase can see them, and they are deleted automatically after a short time.</p>
+
+    <h3>What you send yourself</h3>
+    <ul>
+      <li><b>Bug reports, ideas and questions</b> (Help &amp; feedback): your text, a screenshot if you add one, the page you were on, your app and Windows version, and the last error message you saw (you can leave that out). The team's answers and your replies are saved with it. If you delete a ticket, it is gone.</li>
+      <li><b>The idea board:</b> if you put your idea on the idea board, all players can see its title and text, but never your name. Your thumbs up on ideas are saved; others only see the total.</li>
+      <li><b>Tester feedback</b> (only for testers): your thumbs up / down and notes on the changes in "What's new".</li>
+      <li><b>Error reports</b> (only if you turn them on in Settings → App): the error message, where in the app it happened, and your app and Windows version. Keys, sign-ins, SteamIDs and your Windows user name are removed before sending. They are deleted after 90 days.</li>
+      <li><b>Tester codes</b> you used to join the beta.</li>
+    </ul>
+
+    <h3>Who can see it</h3>
+    <p>The admins of Completionist (Flurkel and people he chooses) can see the list of players (Steam name, picture,
+    versions, when you used the app), tickets, error reports and tester feedback, to answer players and fix the app.
+    They can't see your games, achievements or settings, because those are not on the server.</p>
+    <p>The server also saves used sign-in codes for one day (without your SteamID), so nobody can use the same sign-in twice.
+    Like every website, it keeps short technical logs (IP address, time, and which address was asked, which can contain
+    your SteamID). Only Flurkel and Supabase can see them, and they are deleted automatically after a short time.</p>
 
     <h3>Other services</h3>
     <ul>
       <li><b>IGDB</b> (from Twitch): the server asks IGDB how long games take. It only sends Steam game numbers, nothing about you.</li>
-      <li><b>GitHub</b>: updates and the tester list are downloaded from GitHub. GitHub sees your IP address, like any website you visit.</li>
+      <li><b>GitHub</b>: updates and the list of testers are downloaded from GitHub. GitHub sees your IP address, like any website you visit.</li>
       <li><b>Your browser</b>: buttons like "Look up", "Guide" or "Store page" open YouTube, Google, HowLongToBeat or Steam in your browser. Their own privacy rules apply there.</li>
     </ul>
 
@@ -74,8 +92,8 @@
 
     <h3>Your rights</h3>
     <p>You can see everything the server has about you, and delete it, with the buttons below.
-    Deleting removes your account, your game times and your request counts right away.
-    You can also ask questions or ask for this on the GitHub page (Issues).
+    Deleting removes your account and everything above right away: game times, request counts, tickets, votes, feedback and error reports.
+    You can also ask questions in Help &amp; feedback or on the GitHub page (Issues).
     If you live in the EU, the GDPR gives you these rights, and you can also complain to your data protection authority.</p>
 
     <h3>Changes</h3>
@@ -103,21 +121,38 @@
 
     <h3>5. Game times you share</h3>
     <p>Only type in honest times. The times you share are used, without your name, to show all players how long
-    games take. You can change or remove them at any time, and deleting your server data removes all of them.</p>
+    games take. You can change or remove them at any time. The team can remove times that are clearly wrong.</p>
 
-    <h3>6. The server can change or stop</h3>
-    <p>The server can be down, change, or stop one day. The app then still works with your own free Steam API key.</p>
+    <h3>6. Reports, ideas and feedback</h3>
+    <p>Be fair and friendly. No spam, no hate, no personal information about other people, and nothing illegal.
+    Don't put private things in a screenshot. Ideas you put on the idea board can be seen by all players (without your name).
+    The team can delete reports and ideas that break these rules, and block accounts that keep doing it.
+    Sending an idea doesn't mean it will be made.</p>
 
-    <h3>7. Tips are only tips</h3>
+    <h3>7. Test versions</h3>
+    <p>Test versions (beta) are for trying new things and can have bugs. Tester codes are for the person who got
+    them: don't post them in public. The team can make you a normal player again at any time.</p>
+
+    <h3>8. The server can change or stop</h3>
+    <p>The server can be down, change, or stop one day. Parts of the app can be turned off for a while.
+    The app then still works with your own free Steam API key.</p>
+
+    <h3>9. Tips are only tips</h3>
     <p>Difficulty, game lengths (from players and IGDB), "Play next" and game suggestions are guesses and can be wrong.
     Always check the price in the Steam store before you buy something.</p>
 
-    <h3>8. Changes</h3>
+    <h3>10. Changes</h3>
     <p>If these rules change in an important way, the app shows them again and asks you to accept them.</p>`;
+
+  const ASK_FIRST = "Completionist has a privacy page and terms of use. Please read them and press \"I agree\" to keep using the app.";
+  const ASK_CHANGED = "The privacy text and the terms of use changed. New: Help & feedback (bug reports, ideas and questions), "
+    + "an idea board, error reports you can turn on, and the server now keeps your app and Windows version and the days you used the app. "
+    + "Please read it and press \"I agree\" to keep using the app.";
 
   let dlg = null;
   let tab = "privacy";
   let gating = null; // resolve function while the window asks to accept
+  let changed = false;
 
   function build() {
     dlg = document.createElement("dialog");
@@ -132,8 +167,7 @@
         <button type="button" data-tab="privacy">Privacy</button>
         <button type="button" data-tab="terms">Terms of use</button>
       </div>
-      <p class="notice-box legal-ask" id="legalAsk" hidden>Completionist now has a privacy page and terms of use.
-        Please read them and press "I agree" to keep using the app.</p>
+      <p class="notice-box legal-ask" id="legalAsk" hidden></p>
       <div class="set-body legal-body" id="legalBody"></div>
       <div class="legal-data" id="legalData" hidden>
         <div class="row">
@@ -194,6 +228,7 @@
     if (!dlg) build();
     const asking = !!gating;
     $("legalAsk").hidden = !asking;
+    $("legalAsk").textContent = changed ? ASK_CHANGED : ASK_FIRST;
     $("legalAgree").hidden = !asking;
     $("legalSignOut").hidden = !asking;
     $("legalClose").hidden = asking;
@@ -203,10 +238,12 @@
     if (!dlg.open) dlg.showModal();
   }
 
-  /** Asks the user to accept the terms. Resolves true when they did. */
-  function gate() {
+  /** Asks the user to accept the terms. `textChanged`: they accepted an older text before.
+   *  Resolves true when they did. */
+  function gate(textChanged = false) {
     return new Promise(resolve => {
       gating = resolve;
+      changed = !!textChanged;
       open("privacy");
     });
   }
@@ -226,7 +263,8 @@
   }
 
   /** Resolves once the terms are accepted (right away if they already are).
-   *  beta.js waits for this before it opens "What's new", so the two windows don't overlap. */
+   *  beta.js waits for this before it opens "What's new", so the two windows don't overlap;
+   *  server.js waits before it says hello with your sign-in. */
   async function afterTerms() {
     try {
       if ((await invoke("get_setup")).termsAccepted) return;
@@ -252,6 +290,7 @@
       const a = d.account || {};
       const times = d.gameTimes || [];
       const usage = d.steamRequestsPerDay || [];
+      const tickets = d.tickets || [];
       const line = (label, value) => {
         const p = document.createElement("div");
         const b = document.createElement("b");
@@ -259,32 +298,48 @@
         p.append(b, value);
         return p;
       };
+      const list = items => {
+        const ul = document.createElement("ul");
+        for (const text of items) {
+          const li = document.createElement("li");
+          li.textContent = text;
+          ul.append(li);
+        }
+        return ul;
+      };
       const hours = m => m ? `${Math.round(m / 6) / 10} h` : "-";
-      const list = document.createElement("ul");
-      for (const t of times) {
-        const li = document.createElement("li");
-        li.textContent = `${gameName(t.appid)}: ${hours(t.full_minutes)} to 100%`;
-        list.append(li);
-      }
+      const count = n => Number(n) ? String(n) : "none";
+      const STATUS = { new: "new", working: "looking at it", done: "done", wontfix: "won't do" };
       out.replaceChildren(
         line("SteamID", a.steam_id || "-"),
         line("Name", a.name || "-"),
         line("Picture", a.avatar ? "link to your Steam picture" : "-"),
+        line("Role", a.role || "player"),
         line("First signed in", fmtDate(a.created_at)),
         line("Last used", fmtDate(a.last_seen)),
+        line("App", [a.app_version || "-", a.channel ? `(${a.channel})` : "", a.os ? `on ${a.os}` : ""].filter(Boolean).join(" ")),
+        line("Versions you used", (d.versions || []).join(", ") || "-"),
+        line("Days you used the app", count(d.daysUsed)),
         line("Steam requests", usage.length
           ? usage.slice(0, 7).map(u => `${u.day}: ${u.calls}`).join(", ")
           : "none saved"),
         line("Game times you shared", times.length ? `${times.length}` : "none"),
-        ...(times.length ? [list] : []));
+        ...(times.length ? [list(times.map(t => `${gameName(t.appid)}: ${hours(t.full_minutes)} to 100%`))] : []),
+        line("Tickets (bug reports, ideas, questions)", tickets.length ? `${tickets.length}` : "none"),
+        ...(tickets.length ? [list(tickets.map(t => `${t.title} (${t.kind}, ${STATUS[t.status] || t.status})`))] : []),
+        line("Idea votes", count(d.ideaVotes)),
+        line("Tester feedback", count(d.feedback)),
+        line("Error reports", count(d.errorReports)),
+        line("Tester codes used", count(d.testerCodes)));
     } catch (e) {
       out.textContent = String(e);
     }
   }
 
   async function deleteData() {
-    if (!confirm("Delete your account and all your game times from the Completionist server?\n\n"
-      + "Your game times stay on this computer. Without your own Steam API key, the app signs out "
+    if (!confirm("Delete everything the Completionist server has about you?\n\n"
+      + "That is your account, game times, tickets with their answers, idea votes, tester feedback and error reports. "
+      + "Your games and game times stay on this computer. Without your own Steam API key, the app signs out "
       + "and you can sign in again later (that makes a new, empty account).")) return;
     const out = $("legalOut");
     out.textContent = "Deleting…";
@@ -296,6 +351,8 @@
         dlg.close();
         await window.signOutApp(false);
         if (typeof window.toast === "function") window.toast("Your server data is deleted, and you are signed out.", "ok");
+      } else if (window.Server) {
+        window.Server.hello();
       }
     } catch (e) {
       out.textContent = String(e);

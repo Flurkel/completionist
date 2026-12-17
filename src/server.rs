@@ -5,6 +5,12 @@
 //! - `steam`: Steam Web API calls go through the server, which adds its own key
 //!   (see `Steam::via_server`).
 //! - `lengths`: how long games take, from all players (median) and from IGDB.
+//! - `account`: see or delete your own data on the server.
+//! - `app`: hello (version, role, switches, messages), tickets (bug reports, ideas,
+//!   questions), the idea board, tester feedback, error reports and tester codes.
+//! - `admin`: the admin panel (the server checks the role itself).
+//!
+//! The window calls `app` and `admin` through [`api`] (command `server_api`).
 //!
 //! When `SERVER` is empty (and COMPLETIONIST_SERVER is not set), the server is off and
 //! the app works like before: every user needs their own Steam API key.
@@ -120,8 +126,9 @@ pub fn login(params: &[(String, String)]) -> Result<Session, LoginError> {
 // ---------- Your account ----------
 
 /// The version of the terms and privacy text (ui/legal.js). Raise it when they change a lot:
-/// then everyone is asked to accept again.
-pub const TERMS_VERSION: &str = "1";
+/// then everyone is asked to accept again. "2" = tickets, idea board, error reports, tester
+/// codes and the app version + Windows version on the server (0.5.0-beta.4).
+pub const TERMS_VERSION: &str = "2";
 
 /// Sends an account request (GET = show my data, DELETE = delete it).
 fn account_request(token: &str, delete: bool) -> Result<serde_json::Value, String> {
@@ -150,9 +157,118 @@ pub fn my_data(token: &str) -> Result<serde_json::Value, String> {
     account_request(token, false)
 }
 
-/// Deletes your account and your game times on the server.
+/// Deletes your account and everything that belongs to it on the server.
 pub fn delete_account(token: &str) -> Result<(), String> {
     account_request(token, true).map(|_| ())
+}
+
+// ---------- App and admin requests ----------
+
+/// Paths the window may ask for: "health", or something under "app/" or "admin/", with
+/// only plain characters (a query like "?version=0.5.0" is fine). No "%" before the "?":
+/// "%2e%2e" would become ".." and point at another server function.
+pub fn valid_path(path: &str) -> bool {
+    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    let route_ok = route.chars().all(|c| c.is_ascii_alphanumeric() || "/_-.".contains(c))
+        && !route.split('/').any(|part| part.is_empty() || part == "." || part == "..");
+    let query_ok = query.chars().all(|c| c.is_ascii_alphanumeric() || "_-.=&%".contains(c));
+    let place = route == "health" || route.starts_with("app/") || route.starts_with("admin/");
+    route_ok && query_ok && place && path.len() <= 200
+}
+
+/// One request to the server's `app`, `admin` or `health` function. `token` = your sign-in
+/// (None: anonymous, only for "health" and "app/hello"). Answers the JSON, or the server's
+/// own error message.
+pub fn api(token: Option<&str>, method: &str, path: &str, body: Option<&serde_json::Value>) -> Result<serde_json::Value, String> {
+    let base = base().ok_or("This version of the app has no server.")?;
+    if !valid_path(path) {
+        return Err("The app asked the server something strange.".into());
+    }
+    let http = client()?;
+    let url = format!("{base}/{path}");
+    let mut request = match method {
+        "GET" => http.get(&url),
+        "POST" => http.post(&url),
+        "DELETE" => http.delete(&url),
+        _ => return Err("Unknown request.".into()),
+    };
+    if let Some(token) = token.filter(|t| !t.is_empty()) {
+        request = request.bearer_auth(token);
+    }
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let resp = request.send().map_err(|e| {
+        if e.is_timeout() {
+            "The server took too long to answer. Try again in a minute.".to_string()
+        } else {
+            format!("Could not reach the Completionist server. Check your internet connection. ({})", e.without_url())
+        }
+    })?;
+    let (status, has_header, text) = read(resp)?;
+    if let Some(message) = server_error(status, has_header, &text) {
+        return Err(message);
+    }
+    if status == StatusCode::NOT_FOUND {
+        return Err("The server can't do this yet. Try again later.".into());
+    }
+    if !status.is_success() {
+        return Err(format!("The server answered {status}."));
+    }
+    if text.trim().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|_| "The server gave an unexpected answer.".into())
+}
+
+/// "Windows 11 (build 26100)": sent with the app's hello, error reports and tickets.
+#[cfg(windows)]
+pub fn os_name() -> String {
+    #[repr(C)]
+    struct OsVersionInfo {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        service_pack: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+    }
+    let mut info = OsVersionInfo {
+        size: std::mem::size_of::<OsVersionInfo>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: RtlGetVersion only fills in the struct we pass, and `size` tells it how big it is.
+    // (GetVersionEx would lie about Windows 10 and 11 without an app manifest; this doesn't.)
+    if unsafe { RtlGetVersion(&mut info) } != 0 {
+        return "Windows".into();
+    }
+    windows_name(info.major, info.minor, info.build)
+}
+
+#[cfg(not(windows))]
+pub fn os_name() -> String {
+    std::env::consts::OS.to_string()
+}
+
+/// Windows 11 still says version 10.0: build 22000 and newer is Windows 11.
+pub fn windows_name(major: u32, minor: u32, build: u32) -> String {
+    let name = match (major, minor) {
+        (10, _) if build >= 22000 => "Windows 11".to_string(),
+        (10, _) => "Windows 10".to_string(),
+        (6, 3) => "Windows 8.1".to_string(),
+        (6, 2) => "Windows 8".to_string(),
+        (6, 1) => "Windows 7".to_string(),
+        _ => format!("Windows {major}.{minor}"),
+    };
+    format!("{name} (build {build})")
 }
 
 // ---------- Game lengths ----------
@@ -368,6 +484,30 @@ mod tests {
         let s = Settings { terms_accepted: TERMS_VERSION.into(), ..s };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.terms_accepted, TERMS_VERSION);
+    }
+
+    #[test]
+    fn only_safe_paths() {
+        for ok in ["health", "app/hello", "app/tickets/12/reply", "admin/feedback?version=0.5.0-beta.4", "admin/invites/ABCD-EFGH-JKLM"] {
+            assert!(valid_path(ok), "{ok}");
+        }
+        for bad in [
+            "", "login", "steam?path=x", "account", "app", "admin", "app/", "/app/hello", "app/../login", "app//x",
+            "app/./x", "app/%2e%2e/login", "app/%2E%2E/login", "app/tickets 1", "app/x#y", "app/x?a=1?b=2",
+            "https://evil.example/app/x", "app/\u{e9}",
+        ] {
+            assert!(!valid_path(bad), "{bad}");
+        }
+        assert!(!valid_path(&format!("app/{}", "x".repeat(200))));
+    }
+
+    #[test]
+    fn names_windows() {
+        assert_eq!(windows_name(10, 0, 26100), "Windows 11 (build 26100)");
+        assert_eq!(windows_name(10, 0, 22000), "Windows 11 (build 22000)");
+        assert_eq!(windows_name(10, 0, 19045), "Windows 10 (build 19045)");
+        assert_eq!(windows_name(6, 1, 7601), "Windows 7 (build 7601)");
+        assert!(os_name().starts_with(if cfg!(windows) { "Windows" } else { "" }));
     }
 
     #[test]

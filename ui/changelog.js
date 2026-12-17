@@ -2,12 +2,66 @@
 // Newest version first. Every change needs a unique `id` (used for tester feedback).
 //
 // type: "new" | "better" | "fixed" | "changed" | "removed" | "problem" (known problem / might be worse)
+// only (optional): "tester" or "admin" = only people with that role (or higher) see this change.
 // tour (optional): where the tour points.
 //   tab:    open this tab first ("overview", "progress", "plan", "games", "friends", "discover")
+//   page:   open this page first ("help" = Help & feedback, "admin" = admin / beta panel), sub = its tab
 //   target: CSS selector of the thing to point at
 //   game:   true = open a game's details window first (selectors then look inside it)
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
+  {
+    version: "0.5.0-beta.4",
+    date: "2026-12-17",
+    title: "Help & feedback: talk to the team from the app",
+    changes: [
+      // ---------- New ----------
+      { id: "help-feedback", type: "new", title: "Help & feedback",
+        text: "Found a bug, have an idea or a question? Click the speech bubble at the top right (or Help & feedback in the profile menu). Pick Bug, Idea or Question, write a few words, add a screenshot if you like (paste it with Ctrl+V) and send it. It goes straight to the team. Before you send, you can see exactly what goes with it.",
+        tour: { target: "#btnHelp" } },
+      { id: "my-tickets", type: "new", title: "Answers from the team",
+        text: "Everything you send is a ticket under Help & feedback → My tickets. The team answers you there, and you can answer back. A yellow number on the speech bubble means there is a new answer for you.",
+        tour: { page: "help", sub: "tickets", target: "#helpTabs" } },
+      { id: "idea-board", type: "new", title: "Idea board",
+        text: "Ideas can go on the idea board, where every player can give them a thumbs up. The team looks at the most popular ideas first. Your name is never shown on the board.",
+        tour: { page: "help", sub: "ideas", target: "#helpTabs" } },
+      { id: "team-messages", type: "new", title: "Messages from the team",
+        text: "Sometimes a bar at the top of the app tells you something important, like “the server is slow today”. Read it and close it with the ✕." },
+      { id: "error-reports", type: "new", title: "Error reports (only if you want)",
+        text: "Settings → App → Send error reports. When something goes wrong, the error message goes to the team so they can fix it faster. It stays off unless you turn it on. Keys, sign-ins, SteamIDs and your Windows user name are removed before anything is sent.",
+        tour: { target: "#btnSettings" } },
+      { id: "join-beta", type: "new", title: "Join the beta with a code",
+        text: "Got a tester code from the team? Profile menu → Join the beta, type the code, and you are a tester: you get test versions first and can rate every change." },
+      // ---------- Testers ----------
+      { id: "feedback-server", type: "better", only: "tester", title: "Your feedback goes to the team by itself",
+        text: "Your thumbs and notes in What's new now go straight to the team. No more copying and pasting. Feedback you gave before is sent once too. (You need to be connected to the Completionist server.)" },
+      { id: "beta-panel", type: "changed", only: "tester", title: "The Beta panel",
+        text: "The old admin window is now a full page. As a tester you see the Beta panel: switch between the normal version and test versions, and open What's new and the tour.",
+        tour: { menu: true, target: "#btnAdmin" } },
+      // ---------- Admins ----------
+      { id: "admin-page", type: "new", only: "admin", title: "A full admin panel",
+        text: "Profile menu → Admin panel is now a full page with tabs: Overview (players per day, versions in use, server usage), Players (Steam names, versions, last online; make testers and admins, block, reset limits, delete), Tickets (answer players, set the status), Errors, Beta (versions, tester feedback per version, tester codes), Switches, Messages and Game times.",
+        tour: { page: "admin", sub: "overview", target: "#adminTabs" } },
+      { id: "admin-bell", type: "new", only: "admin", title: "The bell",
+        text: "The bell at the top right shows a number when a ticket needs a look or a new kind of error comes in. Click it to go there.",
+        tour: { target: "#btnBell" } },
+      { id: "switches", type: "new", only: "admin", title: "Switches without an update",
+        text: "Admin panel → Switches: turn parts of the app off (for everyone, or on only for testers) without making an update. Apps notice it within 10 minutes.",
+        tour: { page: "admin", sub: "switches", target: "#adminBody" } },
+      { id: "roles-server", type: "changed", only: "admin", title: "Roles live on the server",
+        text: "Testers and admins are now set in the admin panel (Players, or with tester codes) and the server checks them. The old testers.json list on GitHub still works as a backup." },
+      // ---------- Changed ----------
+      { id: "privacy-2", type: "changed", title: "New privacy text",
+        text: "Because of Help & feedback, the privacy text and the terms changed, so the app asks you to agree once more. In short: the server now also keeps your app version, Windows version and the days you used the app, plus what you send yourself (reports, ideas, votes, tester feedback, and error reports if you turn them on). Your games and achievements still stay on your computer." },
+      { id: "paused-parts", type: "changed", title: "Parts of the app can be paused",
+        text: "The team can now pause a part of the app for a while without an update, for example when something breaks on the server. If a tab or button is gone for a while, that's why. It comes back by itself." },
+      // ---------- Known problems ----------
+      { id: "needs-server", type: "problem", title: "Reports need the server",
+        text: "Help & feedback only works when you are connected to the Completionist server. If you only use your own Steam API key, connect once (Help & feedback shows a button), or use GitHub." },
+      { id: "old-versions", type: "problem", only: "admin", title: "Older apps don't send their version",
+        text: "Players on 0.5.0-beta.3 or older don't send their app or Windows version, so the player list shows “–” for them until they update. The players-per-day chart also starts counting with this version." },
+    ],
+  },
   {
     version: "0.5.0-beta.3",
     date: "2026-12-17",

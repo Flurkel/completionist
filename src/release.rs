@@ -1,12 +1,15 @@
-//! Test versions ("beta") and testers, without a server:
-//! - The tester list is the file `testers.json` in the GitHub project.
+//! Test versions ("beta") and roles:
+//! - Roles come from the Completionist server (admin panel → Players, or a tester code).
+//!   The app remembers the last one in `Settings.server_role`.
+//! - `testers.json` in the GitHub project is the old list. It still counts (the higher role
+//!   wins), for players who use their own Steam key without the server.
 //! - Normal versions are GitHub releases; beta versions are GitHub "pre-releases"
 //!   (a version with a dash, like 0.4.0-beta.1).
-//! - Feedback from testers is saved in `feedback.json` on this computer.
+//! - Feedback from testers is saved in `feedback.json` on this computer and sent to the server.
 //!
-//! Note: the tester check happens inside the app. It decides who sees the admin panel
-//! and who gets beta updates, but beta installers on GitHub can be downloaded by anyone
-//! who finds them. Real protection needs the server (planned for later).
+//! Note: inside the app the role only decides what is shown and who gets beta updates.
+//! Beta installers on GitHub can be downloaded by anyone who finds them. Everything on the
+//! server (admin panel, tester feedback) is checked by the server itself.
 
 use crate::store;
 use crate::sync::now;
@@ -62,6 +65,16 @@ pub fn role_of(steam_id: &str, list: &TesterList) -> Role {
         Role::Tester
     } else {
         Role::User
+    }
+}
+
+/// The role the server gave ("player", "tester", "admin", "creator"; anything else = User).
+pub fn server_role(role: &str) -> Role {
+    match role {
+        "creator" => Role::Creator,
+        "admin" => Role::Admin,
+        "tester" => Role::Tester,
+        _ => Role::User,
     }
 }
 
@@ -240,5 +253,17 @@ mod tests {
         assert_eq!(role_of("2", &list), Role::Tester);
         assert_eq!(role_of("3", &list), Role::User);
         assert_eq!(role_of("", &list), Role::User);
+    }
+
+    #[test]
+    fn server_roles() {
+        assert_eq!(server_role("creator"), Role::Creator);
+        assert_eq!(server_role("admin"), Role::Admin);
+        assert_eq!(server_role("tester"), Role::Tester);
+        assert_eq!(server_role("player"), Role::User);
+        assert_eq!(server_role(""), Role::User);
+        assert_eq!(server_role("Admin"), Role::User, "only the exact names count");
+        // The higher of the two roles wins.
+        assert_eq!(server_role("tester").max(Role::Admin), Role::Admin);
     }
 }

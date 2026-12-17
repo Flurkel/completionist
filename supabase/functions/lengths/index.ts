@@ -9,7 +9,7 @@
 // "players" is the middle value (median) of what all players filled in.
 // "igdb" comes from IGDB.com (free for non-commercial use), saved here for 30 days.
 
-import { db, env, json, requirePlayer, serve, ServerError } from "../_shared/common.ts";
+import { db, env, json, requireAccount, serve, ServerError } from "../_shared/common.ts";
 
 const MAX_APPIDS = 5000;
 const IGDB_PER_REQUEST = 1000; // ask IGDB about at most this many new games per call
@@ -20,11 +20,11 @@ type Times = { main?: number | null; extras?: number | null; full?: number | nul
 
 serve(async (req) => {
   if (req.method !== "POST") throw new ServerError(405, "Use POST.");
-  const steamId = await requirePlayer(req);
+  const database = db();
+  const { steamId } = await requireAccount(req, database);
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") throw new ServerError(400, "Nothing was sent.");
   const appids = uniqueIds(body.appids).slice(0, MAX_APPIDS);
-  const database = db();
 
   // 1. Save your own times.
   const mine = body.mine && typeof body.mine === "object" ? body.mine as Record<string, Times> : {};
@@ -76,7 +76,7 @@ serve(async (req) => {
   for (const r of mineRows ?? []) own[r.appid] = { main: r.main_minutes, extras: r.extras_minutes, full: r.full_minutes };
 
   return json({ games, mine: own });
-});
+}, "lengths");
 
 function uniqueIds(list: unknown): number[] {
   if (!Array.isArray(list)) return [];

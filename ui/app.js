@@ -62,6 +62,21 @@ const ICONS = {
   x: ["M18 6 6 18", "m6 6 12 12"],
   external: ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"],
   trendingUp: ["M22 7 13.5 15.5 8.5 10.5 2 17", "M16 7h6v6"],
+  // Help & feedback, admin panel (0.5.0-beta.4)
+  messageSquare: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
+  bell: ["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"],
+  bug: ["m8 2 1.88 1.88", "M14.12 3.88 16 2", "M9 7.13v-1a3.003 3.003 0 1 1 6 0v1", "M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6", "M12 20v-9", "M6.53 9C4.6 8.8 3 7.1 3 5", "M6 13H2", "M3 21c0-2.1 1.7-3.9 3.8-4", "M20.97 5c0 2.1-1.6 3.8-3.5 4", "M22 13h-4", "M17.2 17c2.1.1 3.8 1.9 3.8 4"],
+  lightbulb: ["M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "M9 18h6", "M10 22h4"],
+  help: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"],
+  image: ["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M9 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z", "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"],
+  send: ["M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z", "m21.854 2.147-10.94 10.939"],
+  megaphone: ["m3 11 18-5v12L3 14v-3z", "M11.6 16.8a3 3 0 1 1-5.8-1.6"],
+  toggle: ["M8 5h8a7 7 0 0 1 0 14H8A7 7 0 0 1 8 5Z", "M16 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z"],
+  inbox: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"],
+  trash: ["M3 6h18", "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6", "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"],
+  copy: ["M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
+  ban: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "m4.9 4.9 14.2 14.2"],
+  flask: ["M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2", "M6.453 15h11.094", "M8.5 2h7"],
 };
 /** An icon as an <svg> element, sized like the text around it. */
 function uiIcon(name, extraClass = "") {
@@ -94,7 +109,8 @@ function ago(unix) {
   if (s < 90) return "just now";
   if (s < 3600) return Math.round(s / 60) + " min ago";
   if (s < 86400) return Math.round(s / 3600) + " h ago";
-  return Math.round(s / 86400) + " days ago";
+  const days = Math.round(s / 86400);
+  return days === 1 ? "1 day ago" : days + " days ago";
 }
 const bar = (f, extra = "") => el("div", { className: "bar " + extra }, el("div", { style: `width:${Math.max(0, f) * 100}%` }));
 
@@ -175,6 +191,13 @@ function toast(msg, kind = "") {
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, kind === "error" ? 9000 : 3500);
+  // server.js: remembered for bug reports ("the last error you saw"), crashes are reported.
+  if (kind === "error" && window.Server) window.Server.noteShown(msg);
+}
+
+/** Parts of the app the team can turn off from the server (server.js). Unknown: on. */
+function feature(key) {
+  return !window.Server || window.Server.feature(key);
 }
 
 /** Calls Rust. Shows errors as a message at the bottom of the window. */
@@ -209,7 +232,7 @@ async function start() {
   }
   setup = s;
   // Set up before the terms existed: ask once (legal.js).
-  const askTerms = () => { if (s.hasProfile && !s.termsAccepted) window.Legal.gate().then(ok => { if (ok) setup.termsAccepted = true; }); };
+  const askTerms = () => { if (s.hasProfile && !s.termsAccepted) window.Legal.gate(s.termsOld).then(ok => { if (ok) setup.termsAccepted = true; }); };
   if (s.hasProfile && s.hasKey && s.hasLibrary) {
     const d = await call("get_dashboard");
     if (d) {
@@ -337,6 +360,7 @@ async function runSync(full, first) {
     celebrate(first ? null : before, first);
   } catch (e) {
     toast(String(e), "error");
+    if (window.Server) window.Server.report("sync", String(e));
     if (first) { renderSetup(); show("setup"); }
   } finally {
     syncing = false;
@@ -348,6 +372,7 @@ async function runSync(full, first) {
 }
 /** Game lengths from the server (all players + IGDB). Quiet: the app works without them. */
 async function refreshLengths(force) {
+  if (!feature("lengths")) return; // turned off by the team (server switch)
   try {
     const d = await invoke("refresh_lengths", { force });
     if (d) setData(d);
@@ -370,7 +395,7 @@ function snapshot() {
 }
 
 function celebrate(before, first = false) {
-  if (!D) return;
+  if (!D || !feature("celebrate")) return;
   const L = D.level || { level: 0, xp: 0 }, P = D.progress, rank = rankOf(Math.max(1, L.level));
   if (first) {
     showCelebration({ kicker: [uiIcon("sparkle"), " Welcome"], title: `You're level ${L.level} · ${rank.name}`,
@@ -2059,21 +2084,27 @@ $("compareSort").onchange = () => compareData && renderCompare();
 // ---------- Profile page (any Steam player: a friend, someone you searched, or you) ----------
 let profileId = null;        // whose profile is open
 let profileData = null;      // from get_profile / load_profile (null while unknown)
-let profileFrom = "overview"; // the tab "Back" goes to
 const profileView = { sort: "hours", filter: "all", q: "", all: false };
 
 const currentTab = () => document.querySelector(".tabs button.active")?.dataset.tab;
 const goTab = name => document.querySelector(`.tabs [data-tab="${name}"]`)?.click();
 
-async function openProfile(id) {
+// Pages without a tab button: a profile, Help & feedback (help.js), the admin panel (admin.js).
+let pageFrom = "overview"; // the last tab you were on ("Back" without history; bug reports say it)
+function showPage(id) {
   hideHover();
   if ($("gameDialog").open) $("gameDialog").close();
   $("profileBtn").classList.remove("open");
+  closeSearchDrop(false);
   const from = currentTab();
-  if (from) profileFrom = from;
+  if (from) pageFrom = from;
   document.querySelectorAll(".tabs button").forEach(x => x.classList.remove("active"));
-  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-profile"));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== id));
   window.scrollTo(0, 0);
+}
+
+async function openProfile(id) {
+  showPage("tab-profile");
   const same = profileId === id && profileData;
   profileId = id;
   navNote();
@@ -2134,7 +2165,7 @@ function renderProfile() {
   else if (f) chips.push(chip("Your friend"));
   const actions = [];
   if (f && !f.private) {
-    actions.push(el("button", { className: "btn small primary", onclick: () => playTogetherWith(f.steamId) }, uiIcon("users"), " Play together"));
+    actions.push(el("button", { className: "btn small primary together-btn", onclick: () => playTogetherWith(f.steamId) }, uiIcon("users"), " Play together"));
     if (f.shared > 0) actions.push(el("button", { className: "btn small", onclick: () => compareWith(f) }, uiIcon("trophy"), " Compare achievements"));
   }
   actions.push(el("button", { className: "btn small ghost", textContent: "Steam profile",
@@ -2252,7 +2283,7 @@ function compareWith(f) {
 }
 
 // The Back button on the page does the same as the mouse's back button.
-$("profileBack").onclick = () => nav.back.length ? navGo(-1) : goTab(profileFrom || "overview");
+$("profileBack").onclick = () => nav.back.length ? navGo(-1) : goTab(pageFrom || "overview");
 $("profileReload").onclick = () => profileId && loadProfile(profileId);
 $("btnMyProfile").onclick = () => openProfile(D.steamId);
 
@@ -2508,6 +2539,8 @@ const NAV_MAX = 50;
 /** Where you are now. */
 function currentView() {
   if (!$("tab-profile").classList.contains("hidden")) return { kind: "profile", id: profileId };
+  if (!$("tab-help").classList.contains("hidden")) return { kind: "help", tab: window.Help?.sub() };
+  if (!$("tab-admin").classList.contains("hidden")) return { kind: "admin", tab: window.Admin?.sub() };
   const tab = currentTab() || "overview";
   if (tab === "friends" && !$("compareView").hidden) return { kind: "compare", id: compareId };
   return { kind: "tab", tab, together: tab === "friends" && togetherOn };
@@ -2562,6 +2595,8 @@ function showView(v) {
   $("profileBtn").classList.remove("open");
   closeSearchDrop(false);
   if (v.kind === "profile") return openProfile(v.id);
+  if (v.kind === "help") return window.Help.open(v.tab);
+  if (v.kind === "admin") return window.Admin.open(v.tab);
   const f = v.kind === "compare" ? friendById(v.id) : null;
   if (f) {
     goTab("friends");

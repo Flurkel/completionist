@@ -6,9 +6,10 @@
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use steam_tracker::steam::{Steam, looks_like_profile};
-use steam_tracker::release::{self, Feedback, Role, TesterList};
+use steam_tracker::release::{self, Feedback, Role};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
 use steam_tracker::sync::{self, SyncEvent};
 use steam_tracker::{dashboard, friends, openid, profile, server, suggest, together};
@@ -22,7 +23,30 @@ static SYNCING: AtomicBool = AtomicBool::new(false);
 /// "Start with Windows" opens the app with this, so it starts minimized.
 const MINIMIZED_ARG: &str = "--minimized";
 
+/// The newest crash inside the app (message + place in the code), for error reports.
+static LAST_PANIC: Mutex<String> = Mutex::new(String::new());
+
+/// Remembers crashes. `background` turns them into "Something went wrong inside the app.";
+/// the window can then ask `last_panic` what it was (only sent when error reports are on).
+fn remember_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown problem".into());
+        let place = info.location().map(|l| format!(" ({}:{})", l.file(), l.line())).unwrap_or_default();
+        if let Ok(mut last) = LAST_PANIC.lock() {
+            *last = format!("{message}{place}");
+        }
+        default(info);
+    }));
+}
+
 fn main() {
+    remember_panics();
     tauri::Builder::default()
         // Must be first: opening the app a second time shows the open window instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -93,8 +117,9 @@ fn main() {
             save_feedback,
             get_feedback,
             open_data_folder,
-            find_person,
-            open_testers_page,
+            server_hello,
+            server_api,
+            last_panic,
             sign_out,
         ])
         .run(tauri::generate_context!())
@@ -150,6 +175,8 @@ struct Setup {
     has_library: bool,
     /// Accepted the current terms + privacy text.
     terms_accepted: bool,
+    /// Accepted an older version: the window says what changed.
+    terms_old: bool,
     persona: String,
     avatar: String,
 }
@@ -167,6 +194,7 @@ async fn get_setup() -> Result<Setup, String> {
             server_available: server::enabled(),
             has_library: library.is_some(),
             terms_accepted: settings.terms_accepted == server::TERMS_VERSION,
+            terms_old: !settings.terms_accepted.is_empty() && settings.terms_accepted != server::TERMS_VERSION,
             persona: library.as_ref().map(|l| l.persona.clone()).unwrap_or_default(),
             avatar: library.map(|l| l.avatar).unwrap_or_default(),
         })
@@ -277,8 +305,8 @@ async fn my_server_data() -> Result<Value, String> {
     background(|| server::my_data(&server_token()?)).await
 }
 
-/// Deletes your account and game times on the server. With your own API key the app keeps
-/// working (it talks to Steam directly); without one, the app signs out.
+/// Deletes your account and everything that belongs to it on the server. With your own API
+/// key the app keeps working (it talks to Steam directly); without one, the app signs out.
 /// Returns true when the app signed out.
 #[tauri::command]
 async fn delete_server_data() -> Result<bool, String> {
@@ -286,6 +314,7 @@ async fn delete_server_data() -> Result<bool, String> {
         server::delete_account(&server_token()?)?;
         let mut settings = store::load_settings()?;
         settings.server_token.clear();
+        settings.server_role.clear();
         if settings.api_key.is_empty() {
             sign_out_now()?;
             return Ok(true);
@@ -897,11 +926,12 @@ async fn play_together(app: AppHandle, steam_ids: Vec<String>) -> Result<togethe
     .await
 }
 
-/// App version and whether it starts with Windows (for the Settings window).
+/// App version, Windows version and whether it starts with Windows (Settings window, reports).
 #[tauri::command]
 fn get_app_info(app: AppHandle) -> Value {
     json!({
         "version": app.package_info().version.to_string(),
+        "os": server::os_name(),
         "autostart": app.autolaunch().is_enabled().unwrap_or(false),
     })
 }
@@ -914,15 +944,17 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     manager.is_enabled().map_err(|e| e.to_string())
 }
 
-/// Your role (creator, admin, tester or user) and the tester list.
-fn current_role() -> Result<(Role, TesterList, bool, String), String> {
+/// Your role (creator, admin, tester or user): the higher of the one the server gave last
+/// time and the old testers.json list. Also: was the online list reachable, and your SteamID.
+fn current_role() -> Result<(Role, bool, String), String> {
     let settings = store::load_settings()?;
     let steam_id = match store::load_library()? {
         Some(lib) => lib.steam_id,
         None => settings.profile.clone(),
     };
     let (list, online) = release::load_testers();
-    Ok((release::role_of(&steam_id, &list), list, online, steam_id))
+    let role = release::role_of(&steam_id, &list).max(release::server_role(&settings.server_role));
+    Ok((role, online, steam_id))
 }
 
 /// Only testers (and admins) get beta versions, even if the setting says beta.
@@ -930,27 +962,88 @@ fn uses_beta() -> Result<bool, String> {
     Ok(store::load_settings()?.wants_beta() && current_role()?.0 >= Role::Tester)
 }
 
-/// Everything the admin panel needs.
+/// Your role and version info, for the admin / beta panel.
 #[tauri::command]
 async fn get_role(app: AppHandle) -> Result<Value, String> {
     let version = app.package_info().version.to_string();
     background(move || {
-        let (role, list, online, steam_id) = current_role()?;
+        let (role, online, steam_id) = current_role()?;
         let settings = store::load_settings()?;
         Ok(json!({
             "role": role,
+            "serverRole": settings.server_role,
             "steamId": steam_id,
             "channel": if role >= Role::Tester && settings.wants_beta() { "beta" } else { "stable" },
             "version": version,
             "isBeta": version.contains('-'),
             "repoReady": release::repo_ready(),
             "listOnline": online,
-            // Only admins see who the testers are.
-            "testers": if role >= Role::Admin { json!(list) } else { Value::Null },
             "feedbackCount": release::load_feedback()?.len(),
         }))
     })
     .await
+}
+
+/// The server sign-in for requests the window makes (tickets, idea board, admin panel).
+fn api_token() -> Result<String, String> {
+    if !server::enabled() {
+        return Err("This version of the app has no server.".into());
+    }
+    let settings = store::load_settings()?;
+    if settings.server_token.is_empty() {
+        return Err("Connect to the Completionist server first: Settings → App → Steam connection.".into());
+    }
+    Ok(settings.server_token)
+}
+
+/// Says hello to the server when the app starts (and every few minutes): app version, update
+/// channel and Windows version. Answers your role, the switches, messages from the team and
+/// new replies to your tickets. Without a server sign-in it only gets the switches and
+/// messages, and nothing is saved on the server.
+#[tauri::command]
+async fn server_hello(app: AppHandle) -> Result<Value, String> {
+    let version = app.package_info().version.to_string();
+    background(move || {
+        if !server::enabled() {
+            return Ok(json!({ "connected": false, "off": true }));
+        }
+        let mut settings = store::load_settings()?;
+        // Before you accept the (new) privacy text, the server gets nothing that says who you are.
+        let token = if settings.terms_accepted == server::TERMS_VERSION { settings.server_token.clone() } else { String::new() };
+        let body = json!({
+            "version": version,
+            "channel": if settings.wants_beta() { "beta" } else { "stable" },
+            "os": server::os_name(),
+        });
+        let answer = server::api(Some(&token), "POST", "app/hello", Some(&body))?;
+        // Remember the role, so beta updates and the panels also work offline.
+        if !token.is_empty()
+            && let Some(role) = answer["role"].as_str()
+            && settings.server_role != role
+        {
+            settings.server_role = role.to_string();
+            store::save_settings(&settings)?;
+        }
+        Ok(answer)
+    })
+    .await
+}
+
+/// One request to the server's `app` or `admin` function (tickets, idea board, tester codes,
+/// admin panel...). The server checks who you are and what your role allows.
+#[tauri::command]
+async fn server_api(method: String, path: String, body: Option<Value>) -> Result<Value, String> {
+    background(move || {
+        let token = if path == "health" { String::new() } else { api_token()? };
+        server::api(Some(&token), &method, &path, body.as_ref())
+    })
+    .await
+}
+
+/// The newest crash inside the app ("" when there was none since the last ask).
+#[tauri::command]
+fn last_panic() -> String {
+    LAST_PANIC.lock().map(|mut last| std::mem::take(&mut *last)).unwrap_or_default()
 }
 
 /// "stable" or "beta". Only for testers and admins.
@@ -1038,30 +1131,6 @@ fn open_data_folder() -> Result<(), String> {
     let dir = store::data_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::process::Command::new("explorer").arg(&dir).spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
-/// Admin panel: finds a Steam account from a profile link, to add as a tester.
-#[tauri::command]
-async fn find_person(link: String) -> Result<Value, String> {
-    background(move || {
-        if current_role()?.0 < Role::Admin {
-            return Err("Only admins can add testers.".into());
-        }
-        let (steam, _) = steam_and_library()?;
-        let steam_id = steam.resolve_steam_id(link.trim())?;
-        let (name, avatar) = steam.player_summary(&steam_id)?;
-        Ok(json!({ "steamId": steam_id, "name": name, "avatar": avatar }))
-    })
-    .await
-}
-
-/// Admin panel: opens testers.json on GitHub to paste the new list.
-#[tauri::command]
-fn open_testers_page() -> Result<(), String> {
-    if !release::repo_ready() {
-        return Err("The app is not on GitHub yet, so the tester list can't be saved online yet.".into());
-    }
-    open_in_browser(&format!("https://github.com/{}/edit/main/testers.json", release::REPO))
 }
 
 /// Forgets the account, key, downloaded games, friends, profiles and suggestions.

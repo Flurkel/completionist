@@ -3,7 +3,9 @@
 // Steam itself whether that answer is real, and then gives the app a sign-in token.
 // The password is only ever typed on steamcommunity.com; it never reaches the app or here.
 
-import { checkSetup, db, json, makeToken, serve, ServerError, STEAM_ID, steamGet } from "../_shared/common.ts";
+import {
+  blockedMessage, checkSetup, CREATORS, db, json, makeToken, serve, ServerError, STEAM_ID, steamGet,
+} from "../_shared/common.ts";
 
 const STEAM_LOGIN = "https://steamcommunity.com/openid/login";
 const CLAIMED = /^https:\/\/steamcommunity\.com\/openid\/id\/(7656119\d{10})$/;
@@ -60,6 +62,10 @@ serve(async (req) => {
   const answer = await check.text();
   if (!answer.split("\n").some((line) => line.trim() === "is_valid:true")) throw invalid("Steam said no");
 
+  // A blocked account gets no new sign-in (the creator can never be blocked).
+  const { data: known } = await database.from("players").select("blocked, block_note").eq("steam_id", steamId).maybeSingle();
+  if (known?.blocked && !CREATORS.has(steamId)) throw new ServerError(403, blockedMessage(String(known.block_note ?? "")));
+
   // Name and picture (nice to have; sign-in still works without them).
   let name = "", avatar = "";
   try {
@@ -70,9 +76,12 @@ serve(async (req) => {
   } catch { /* ignore */ }
 
   const now = new Date().toISOString();
-  const { error } = await database
-    .from("players")
-    .upsert({ steam_id: steamId, name, avatar, last_seen: now }, { onConflict: "steam_id" });
+  const row: Record<string, unknown> = { steam_id: steamId, last_seen: now };
+  if (name) row.name = name;
+  if (avatar) row.avatar = avatar;
+  if (name || avatar) row.profile_at = now;
+  if (CREATORS.has(steamId)) row.role = "creator";
+  const { error } = await database.from("players").upsert(row, { onConflict: "steam_id" });
   if (error) throw new ServerError(500, "The server could not save your account.");
 
   // Old sign-in answers are not needed anymore (they are too old to be used again anyway).
@@ -80,4 +89,4 @@ serve(async (req) => {
 
   const { token, expires } = await makeToken(steamId);
   return json({ steamId, token, expires, name, avatar });
-});
+}, "login");

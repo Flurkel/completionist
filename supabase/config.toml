@@ -17,3 +17,9 @@ verify_jwt = false
 
 [functions.account]
 verify_jwt = false
+
+[functions.app]
+verify_jwt = false
+
+[functions.admin]
+verify_jwt = false

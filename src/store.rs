@@ -350,6 +350,11 @@ pub struct Settings {
     /// Which version of the terms + privacy text this user accepted (empty = none yet).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub terms_accepted: String,
+    /// The role the Completionist server gave this account last time ("player", "tester",
+    /// "admin", "creator"), so beta updates also work offline. The server checks it again
+    /// for everything that matters.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub server_role: String,
 }
 
 impl Settings {

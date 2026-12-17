@@ -5,12 +5,27 @@
 //   STEAM_API_KEY       the one Steam Web API key the server uses for everybody
 //   IGDB_CLIENT_ID      Twitch developer app (for game lengths from IGDB)
 //   IGDB_CLIENT_SECRET
+//   DAILY_LIMIT         optional: Steam calls per player per day (default 10000)
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are given to every function by Supabase itself.
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
+export type { SupabaseClient };
+
 export const STEAM_ID = /^7656119\d{10}$/;
 const TOKEN_DAYS = 365;
+
+/** Always the creator, whatever the database says (same SteamID as release::CREATORS in the app). */
+export const CREATORS = new Set(["76561199045347775"]);
+const RANKS: Record<string, number> = { player: 0, tester: 1, admin: 2, creator: 3 };
+/** player 0, tester 1, admin 2, creator 3. */
+export const rank = (role: string): number => RANKS[role] ?? 0;
+
+/** Steam allows 100,000 calls a day for the whole key; one player may use this many a day. */
+export function dailyLimit(): number {
+  const n = Number(Deno.env.get("DAILY_LIMIT") ?? "");
+  return Number.isFinite(n) && n > 0 ? n : 10000;
+}
 
 /** Database access with full rights. Only ever used inside these functions. */
 export function db(): SupabaseClient {
@@ -42,9 +57,11 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 /**
  * Runs a function and turns errors into answers. The app reads the header
  * `x-completionist-error` to tell server problems apart from Steam's own answers.
+ * With a name, every call is counted for the server meters in the admin panel.
  */
-export function serve(handler: (req: Request) => Promise<Response>) {
+export function serve(handler: (req: Request) => Promise<Response>, name = "") {
   Deno.serve(async (req) => {
+    if (name) countCall(name);
     try {
       return await handler(req);
     } catch (e) {
@@ -54,6 +71,117 @@ export function serve(handler: (req: Request) => Promise<Response>) {
       return json({ error: message }, status, { "x-completionist-error": encodeURIComponent(message) });
     }
   });
+}
+
+/** Counts one call of a function. Never slows down or breaks the answer. */
+function countCall(name: string) {
+  try {
+    const done = db().rpc("bump_fn", { p_fn: name }).then(() => {}, () => {});
+    // Keeps the function alive until the count is saved (the answer doesn't wait for it).
+    // deno-lint-ignore no-explicit-any
+    (globalThis as any).EdgeRuntime?.waitUntil?.(done);
+  } catch { /* not set up: nothing to count */ }
+}
+
+/** The parts of the address after the function's name: /app/tickets/5 → ["tickets", "5"]. */
+export function route(req: Request, fn: string): string[] {
+  const decode = (p: string) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  };
+  const parts = new URL(req.url).pathname.split("/").filter(Boolean).map(decode);
+  const i = parts.indexOf(fn);
+  return i >= 0 ? parts.slice(i + 1) : parts;
+}
+
+/** The JSON object that was sent ({} when nothing or something else was sent). */
+export async function readBody(req: Request): Promise<Record<string, unknown>> {
+  const body = await req.json().catch(() => null);
+  return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+}
+
+/**
+ * Text from the app, cleaned: no control characters (new lines kept when `lines`),
+ * trimmed, at most `max` characters. Anything that isn't text becomes "".
+ */
+export function cleanText(value: unknown, max: number, lines = false): string {
+  if (typeof value !== "string") return "";
+  let s = value.replace(/\r\n?/g, "\n");
+  s = lines
+    ? s.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/\n{4,}/g, "\n\n\n")
+    : s.replace(/[\u0000-\u001f\u007f]/g, " ");
+  s = s.trim();
+  const chars = Array.from(s);
+  return chars.length > max ? chars.slice(0, max).join("").trimEnd() : s;
+}
+
+/**
+ * Removes things that must never be stored: Steam API keys (32 hex characters), sign-in
+ * tokens, and the Windows user name in file paths.
+ */
+export function scrub(text: string): string {
+  return text
+    .replace(/\b[0-9A-Fa-f]{32}\b/g, "[hidden]")
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[hidden]")
+    .replace(/([A-Za-z]:\\+Users\\+)[^\\/\s"']+/gi, "$1[user]")
+    .replace(/(\/(?:Users|home)\/)[^\/\s"']+/g, "$1[user]");
+}
+
+/** Calls a database function; a failure becomes a plain server error. */
+export async function rpc<T = unknown>(database: SupabaseClient, name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await database.rpc(name, args);
+  if (error) {
+    console.error(name, error.code, error.message);
+    throw new ServerError(500, "The server could not do that right now. Try again later.");
+  }
+  return data as T;
+}
+
+export function chunks<T>(list: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+// ---------- Accounts ----------
+
+export const ACCOUNT_GONE = "There is no account for you on the server anymore. Sign out and sign in with Steam again.";
+
+export function blockedMessage(note: string): string {
+  return "The Completionist server blocked your account" + (note ? ` (${note})` : "") +
+    ". The app still works with your own Steam API key (Settings → App → Steam connection).";
+}
+
+export type Account = { steamId: string; role: string; blocked: boolean; blockNote: string };
+
+/**
+ * The signed-in player and their account. 401 when there is no account, 403 when it is
+ * blocked (unless `allowBlocked`: seeing and deleting your own things always works).
+ */
+export async function requireAccount(req: Request, database: SupabaseClient, allowBlocked = false): Promise<Account> {
+  const steamId = await requirePlayer(req);
+  const { data, error } = await database.from("players").select("role, blocked, block_note").eq("steam_id", steamId).maybeSingle();
+  if (error) throw new ServerError(500, "The server could not read your account.");
+  if (!data) throw new ServerError(401, ACCOUNT_GONE);
+  const creator = CREATORS.has(steamId);
+  const account: Account = {
+    steamId,
+    role: creator ? "creator" : String(data.role ?? "player"),
+    blocked: creator ? false : data.blocked === true,
+    blockNote: String(data.block_note ?? ""),
+  };
+  if (account.blocked && !allowBlocked) throw new ServerError(403, blockedMessage(account.blockNote));
+  return account;
+}
+
+/** Whether a switch (admin panel > Switches) is on for this role. Unknown switches are on. */
+export async function switchOn(database: SupabaseClient, key: string, role: string): Promise<boolean> {
+  const { data } = await database.from("switches").select("state").eq("key", key).maybeSingle();
+  const state = data?.state ?? "all";
+  return state === "all" || (state === "testers" && rank(role) >= 1);
 }
 
 // ---------- Sign-in tokens (a small JWT signed with HMAC-SHA256) ----------

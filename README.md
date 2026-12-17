@@ -60,6 +60,7 @@ question every completionist has: **which game can I get to 100% next, and when?
 | **Friends** | What your friends play, compare achievements, open their profile, and find multiplayer games you **all** own ("Play together"). |
 | **Discover** | Games like the ones you love, with achievements and good reviews. Also free games, and games you own but never played. |
 | **Profiles** | Look up any Steam player by profile link and see their games and completion. |
+| **Help & feedback** | Send a bug report, an idea or a question from inside the app, with a screenshot if you like. The team answers you in the app. Vote for the ideas you want most on the idea board. |
 | **Your look** | Black, Slate, Midnight, Steam blue and Light themes, accent color, background picture, text size and compact mode. Search everything with Ctrl+K. Mouse back/forward buttons work everywhere. |
 
 <p align="center">
@@ -93,8 +94,10 @@ The app **updates itself**: when a new version is out, you see an update button 
 
 - You sign in on **Steam's own website**. The app never sees or asks for your Steam password.
 - Almost everything is saved **only on your computer**.
-- The small Completionist server keeps only your SteamID, Steam name and picture, the game times you type in,
-  and a daily request count. Your games and achievements are **not** saved there.
+- The small Completionist server keeps your SteamID, Steam name and picture, your app and Windows version, the days
+  you used the app, the game times you type in, a daily request count, and what you send yourself (reports, ideas,
+  votes). Your games and achievements are **not** saved there.
+- Error reports are only sent if you turn them on.
 - No ads, no tracking, no selling of data.
 - In the app (profile menu → **Privacy & terms**, or Settings → **Your data**) you can see your server data and delete it with one click.
 
@@ -138,7 +141,8 @@ weekend. "Play first" gives a game half of your time every day; "Not now" leaves
 No. Completionist is a fan-made hobby project and is not connected to Valve or Steam.
 
 **I found a bug / I have an idea.**
-Please [open an issue](https://github.com/Flurkel/completionist/issues). Thank you!
+In the app: click the speech bubble at the top right (**Help & feedback**). The team answers you there.
+You can also [open an issue](https://github.com/Flurkel/completionist/issues) on GitHub. Thank you!
 
 ## Build it yourself
 

@@ -165,6 +165,7 @@
       <section>
         <h3>App</h3>
         <label class="toggle"><input type="checkbox" id="setAutostart"> <span>Start with Windows <span class="muted small">— opens minimized when you turn on your computer</span></span></label>
+        <label class="toggle set-errors"><input type="checkbox" id="setErrors"> <span>Send error reports <span class="muted small">— when something goes wrong, the error message goes to the team so they can fix it. Keys, sign-ins, SteamIDs and your Windows user name are removed first. Only works with the Completionist server.</span></span></label>
         <div class="row set-update">
           <button class="btn small" id="setUpdateBtn">Check for updates</button>
           <span class="muted small" id="setUpdateText"></span>
@@ -340,6 +341,7 @@
       const info = await tauri.core.invoke("get_app_info");
       version = info.version;
       $("setAutostart").checked = info.autostart;
+      $("setErrors").checked = !!(window.Server && window.Server.errorsOn());
       if (!update_) setUpdateText(`You have version ${version}.`);
     } catch { /* leave the controls as they are */ }
     loadSteamInfo();
@@ -363,7 +365,10 @@
       $("setDataOut").textContent = "";
       $("setDataSee").hidden = !s.server;
       $("setDataText").textContent = s.server
-        ? "The Completionist server keeps only: your SteamID, your Steam name, a link to your Steam picture, when you first and last used the app, the game times you typed in, and how many Steam requests the app made for you per day. Your games, achievements, goals and settings stay on this computer."
+        ? "The Completionist server keeps: your SteamID, Steam name and a link to your Steam picture, your app version, Windows version and update channel, "
+          + "the days you used the app, the game times you typed in, and how many Steam requests the app made for you per day. "
+          + "And what you send yourself: bug reports, ideas and questions (with screenshots), idea votes, tester feedback, and error reports (only if you turn them on). "
+          + "Your games, achievements, goals and settings stay on this computer."
         : "You don't use the Completionist server, so it stores nothing about you. Everything stays on this computer.";
     } catch { }
   }
@@ -410,6 +415,8 @@
       loadSteamInfo();
       // app.js: gets the shared game lengths now and redraws the screen.
       if (typeof window.refreshLengths === "function") window.refreshLengths(true);
+      // server.js: role, messages from the team, Help & feedback.
+      if (window.Server) window.Server.hello();
     } catch (err) {
       setKeyMsg(String(err), true);
     }
@@ -487,6 +494,7 @@
     $("setRadius").addEventListener("input", e => update({ radius: parseFloat(e.target.value) }));
     $("setCompact").addEventListener("change", e => update({ compact: e.target.checked }));
     $("setAutostart").addEventListener("change", onAutostart);
+    $("setErrors").addEventListener("change", e => { if (window.Server) window.Server.setErrorsOn(e.target.checked); });
     $("setUpdateBtn").addEventListener("click", onUpdateButton);
     $("setKeySave").addEventListener("click", onSaveKey);
     $("setKey").addEventListener("keydown", e => { if (e.key === "Enter") onSaveKey(); });
