@@ -4,6 +4,8 @@
 //!   Credential Manager (`use_key_vault`); the command-line tool keeps it here.
 //! - `library.json`: your games and achievements (a copy of what Steam told us)
 //! - `game_lengths.json`: how many hours each game takes to 100% (you fill this in)
+//! - `choices.json`: what you decide (hidden games, goals, notes, pins, DLC you own …)
+//! - `play_log.json`: how long you played per refresh, for the Plan's "planned vs played"
 //! - `errors.log`: the newest error messages, for bug reports (never sent by itself)
 
 use crate::win;
@@ -69,9 +71,50 @@ pub struct Game {
     /// True when the achievement icons (and hidden descriptions) were loaded.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub schema_loaded: bool,
+    /// Steam's Achievement Sets of this game (base game and DLC), without the base game.
+    /// Empty = one list, like before Steam had sets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<AchievementSet>,
+    /// Which `INFO_VERSION` of Steam's achievement info we have: older data is loaded again once.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub info_version: u8,
+    /// When we last asked Steam for this game's list of achievements (unix seconds), to notice
+    /// new ones.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub checked_at: u64,
+    /// The last time Steam added achievements to this game (after we had its list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<Added>,
     /// The user hid this game (from choices.json; not saved in library.json).
     #[serde(skip)]
     pub hidden: bool,
+}
+
+/// 1 = the library knows Steam's Achievement Sets and which achievements are hidden
+/// (0.5.0-beta.9). Games with older info get it at the next refresh.
+pub const INFO_VERSION: u8 = 1;
+
+/// One of Steam's Achievement Sets (since November 2026): a game can split its achievements
+/// into the base game (id 0, not listed) and sets for DLC. Like on Steam, a DLC set only counts
+/// for 100% when you own that DLC.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct AchievementSet {
+    pub id: u32,
+    pub name: String,
+    /// The app id of the DLC it needs (0 = no DLC needed: it counts for everyone).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub dlc: u32,
+}
+
+/// Steam added achievements to a game: how many, and when the app noticed (unix seconds).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Added {
+    pub count: u32,
+    pub at: u64,
+}
+
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -89,16 +132,25 @@ pub struct Achievement {
     pub icon: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon_gray: String,
+    /// Steam keeps this one secret until you get it (often a story spoiler).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// Its Achievement Set (see `AchievementSet`): 0 = the base game.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub set: u32,
     /// The user marked this as impossible to get (from choices.json; not saved here).
     #[serde(skip)]
     pub impossible: bool,
+    /// Part of the set of a DLC you don't own (from the sets and choices; not saved here).
+    #[serde(skip)]
+    pub dlc_locked: bool,
 }
 
 impl Achievement {
-    /// Does this achievement count for completion? Impossible ones don't,
-    /// unless you got it anyway.
+    /// Does this achievement count for completion? Not the ones marked impossible, and not
+    /// the ones of a DLC you don't own (like Steam does), unless you got it anyway.
     pub fn counts(&self) -> bool {
-        self.unlocked || !self.impossible
+        self.unlocked || !(self.impossible || self.dlc_locked)
     }
 }
 
@@ -242,20 +294,59 @@ pub fn load_library() -> Result<Option<Library>, String> {
     Ok(library)
 }
 
-/// Marks hidden games and impossible achievements, so all counting skips them.
+/// Marks hidden games, impossible achievements and the achievements of DLC you don't own, so
+/// all counting skips them.
 pub fn apply_choices(library: &mut Library, choices: &Choices) {
     for game in &mut library.games {
         game.hidden = choices.hidden.contains(&game.appid);
         let impossible = choices.impossible.get(&game.appid);
+        let locked = locked_sets(game, &choices.dlc_owned);
         if let Some(list) = game.achievements.as_mut() {
             for a in list {
                 a.impossible = impossible.is_some_and(|set| set.contains(&a.api_name));
+                a.dlc_locked = locked.contains(&a.set);
             }
         }
     }
 }
 
-/// Things the user decides: hidden games, impossible achievements and goals.
+/// The DLC sets of a game that don't count: you didn't say you own the DLC, and you have none
+/// of its achievements (Steam doesn't tell apps which DLC you own).
+pub fn locked_sets(game: &Game, dlc_owned: &BTreeSet<u32>) -> BTreeSet<u32> {
+    let mine: BTreeSet<u32> = game.achievement_list().iter().filter(|a| a.unlocked).map(|a| a.set).collect();
+    game.sets
+        .iter()
+        .filter(|s| s.dlc != 0 && !dlc_owned.contains(&s.dlc) && !mine.contains(&s.id))
+        .map(|s| s.id)
+        .collect()
+}
+
+/// Notes are at most this long (letters).
+pub const NOTE_MAX: usize = 500;
+/// At most this many achievements in "Working on".
+pub const PIN_MAX: usize = 20;
+
+/// The key of a note or a pin: "<appid>" for a game, "<appid>/<api name>" for an achievement.
+pub fn note_key(appid: u32, api_name: Option<&str>) -> String {
+    match api_name {
+        Some(name) if !name.is_empty() => format!("{appid}/{name}"),
+        _ => appid.to_string(),
+    }
+}
+
+/// Is this pin (a `note_key` with an achievement) still to do: the achievement is in your
+/// library and you don't have it yet?
+pub fn pin_open(library: &Library, key: &str) -> bool {
+    let Some((appid, api)) = key.split_once('/') else { return false };
+    let Ok(appid) = appid.parse::<u32>() else { return false };
+    library
+        .games
+        .iter()
+        .find(|g| g.appid == appid)
+        .is_some_and(|g| g.achievement_list().iter().any(|a| a.api_name == api && !a.unlocked))
+}
+
+/// Things the user decides: hidden games, impossible achievements, goals, notes and pins.
 /// Kept on sign out, like game lengths.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Choices {
@@ -272,6 +363,15 @@ pub struct Choices {
     /// Plan tab: games left out of the plan for now ("Not now").
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub plan_skip: BTreeSet<u32>,
+    /// DLC (app ids) you said you own: their Achievement Sets count for 100%.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub dlc_owned: BTreeSet<u32>,
+    /// Your own notes, by `note_key`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes: BTreeMap<String, String>,
+    /// Achievements you are working on (`note_key`s), in the order you pinned them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -588,7 +688,7 @@ pub fn make_backup(look: serde_json::Value, app_version: &str, now: u64) -> Resu
 
 /// Reads a backup file's text (refuses anything else).
 pub fn read_backup(text: &str) -> Result<Backup, String> {
-    let backup: Backup = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+    let mut backup: Backup = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|_| "This is not a Completionist backup file.".to_string())?;
     if backup.kind != BACKUP_KIND {
         return Err("This is not a Completionist backup file.".into());
@@ -596,6 +696,14 @@ pub fn read_backup(text: &str) -> Result<Backup, String> {
     if !backup.play_time.is_valid() || backup.lengths.values().any(|l| !l.hours.is_finite() || l.hours < 0.0) {
         return Err("This backup file is broken.".into());
     }
+    // A file changed by hand: keep notes and pins within what the app allows.
+    for note in backup.choices.notes.values_mut() {
+        if note.chars().count() > NOTE_MAX {
+            *note = note.chars().take(NOTE_MAX).collect();
+        }
+    }
+    backup.choices.notes.retain(|_, note| !note.trim().is_empty());
+    backup.choices.pinned.truncate(PIN_MAX);
     Ok(backup)
 }
 
@@ -627,6 +735,66 @@ pub fn load_lengths() -> Result<Lengths, String> {
 
 pub fn save_lengths(lengths: &Lengths) -> Result<(), String> {
     write_json("game_lengths.json", lengths)
+}
+
+// ---------- Play log (play_log.json): how long you played, for the Plan ----------
+
+/// Minutes played in one game since the refresh before, from Steam's playtime. `t` = when
+/// Steam says you last played it, `from` = the refresh before (unix seconds; 0 = unknown).
+/// The window turns that into days: when `from` is long ago, the minutes are spread over
+/// the days in between.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct PlayEntry {
+    pub t: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub from: u64,
+    pub appid: u32,
+    pub minutes: u64,
+}
+
+/// What you played, per refresh. `since` = since when the app keeps this log (days before it
+/// are unknown, not "0 hours").
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct PlayLog {
+    #[serde(default)]
+    pub since: u64,
+    #[serde(default)]
+    pub entries: Vec<PlayEntry>,
+}
+
+const PLAY_LOG: &str = "play_log.json";
+/// Entries older than this are dropped.
+const PLAY_LOG_KEEP: u64 = 400 * 86_400;
+
+/// The play log, oldest first. A broken file counts as empty: it is only a log.
+pub fn load_play_log() -> PlayLog {
+    read_json(PLAY_LOG).ok().flatten().unwrap_or_default()
+}
+
+/// Adds what was played since the last refresh. `start`: when the log starts if there is
+/// none yet (the refresh before, so the first entries are not "before the log").
+pub fn add_play(new: &[PlayEntry], start: u64, now: u64) -> Result<(), String> {
+    let old = load_play_log();
+    let merged = merge_play(old.clone(), new, start, now);
+    if merged == old {
+        return Ok(());
+    }
+    write_json(PLAY_LOG, &merged)
+}
+
+fn merge_play(mut log: PlayLog, new: &[PlayEntry], start: u64, now: u64) -> PlayLog {
+    if log.since == 0 || log.since > now {
+        log.since = if start > 0 && start <= now { start } else { now };
+    }
+    log.entries.retain(|e| e.t + PLAY_LOG_KEEP >= now);
+    log.entries.extend_from_slice(new);
+    log.entries.sort_by_key(|e| e.t);
+    log.since = log.since.max(now.saturating_sub(PLAY_LOG_KEEP));
+    log
+}
+
+pub fn delete_play_log() -> Result<(), String> {
+    remove_file(PLAY_LOG)
 }
 
 #[cfg(test)]
@@ -676,6 +844,155 @@ mod tests {
         assert_eq!(b.look["theme"], "light");
         let bad = ok.replace("\"weekday\":1.0", "\"weekday\":99.0");
         assert!(read_backup(&bad).is_err(), "more than 24 hours a day");
+
+        // Notes and pins come back, within the app's limits.
+        let long = "é".repeat(NOTE_MAX + 50);
+        let pins: Vec<String> = (0..PIN_MAX + 5).map(|i| format!("\"10/a{i}\"")).collect();
+        let with_notes = ok.replace(
+            "\"hidden\":[10]",
+            &format!("\"hidden\":[10],\"notes\":{{\"10\":\"{long}\",\"10/x\":\"  \",\"10/y\":\"Needs 2 players\"}},\"pinned\":[{}],\"dlc_owned\":[7]", pins.join(",")),
+        );
+        let b = read_backup(&with_notes).unwrap();
+        assert!(b.choices.dlc_owned.contains(&7));
+        assert_eq!(b.choices.notes["10"].chars().count(), NOTE_MAX, "cut at the limit, by letters, not bytes");
+        assert!(!b.choices.notes.contains_key("10/x"), "an empty note is no note");
+        assert_eq!(b.choices.notes["10/y"], "Needs 2 players");
+        assert_eq!(b.choices.pinned.len(), PIN_MAX);
+    }
+
+    fn ach(name: &str, set: u32, unlocked: bool) -> Achievement {
+        Achievement {
+            api_name: name.into(),
+            name: name.into(),
+            description: String::new(),
+            unlocked,
+            unlock_time: 0,
+            global_percent: Some(50.0),
+            icon: String::new(),
+            icon_gray: String::new(),
+            hidden: false,
+            set,
+            impossible: false,
+            dlc_locked: false,
+        }
+    }
+
+    fn game_with_sets(list: Vec<Achievement>) -> Game {
+        Game {
+            appid: 7,
+            name: "Seven".into(),
+            playtime_minutes: 0,
+            last_played: 0,
+            achievements: Some(list),
+            stale: false,
+            image: String::new(),
+            rarity_loaded: true,
+            schema_loaded: true,
+            sets: vec![
+                AchievementSet { id: 1, name: "Pack A".into(), dlc: 100 },
+                AchievementSet { id: 2, name: "Pack B".into(), dlc: 200 },
+                AchievementSet { id: 3, name: "Season".into(), dlc: 0 },
+            ],
+            info_version: INFO_VERSION,
+            checked_at: 0,
+            added: None,
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn dlc_you_dont_own_does_not_count() {
+        let library_with = |choices: &Choices| {
+            let mut lib = Library {
+                steam_id: String::new(),
+                synced_at: 0,
+                persona: String::new(),
+                avatar: String::new(),
+                country: String::new(),
+                games: vec![game_with_sets(vec![
+                    ach("base1", 0, true),
+                    ach("base2", 0, true),
+                    ach("a1", 1, false), // Pack A: nothing unlocked, not owned
+                    ach("b1", 2, true),  // Pack B: one unlocked, so it's yours
+                    ach("b2", 2, false),
+                    ach("s1", 3, false), // a set without a DLC counts for everyone
+                ])],
+            };
+            apply_choices(&mut lib, choices);
+            lib
+        };
+        let lib = library_with(&Choices::default());
+        let g = &lib.games[0];
+        assert_eq!(locked_sets(g, &BTreeSet::new()), BTreeSet::from([1]));
+        assert_eq!((g.unlocked(), g.total()), (3, 5), "Pack A is left out");
+        // You say you own Pack A: it counts.
+        let owned = Choices { dlc_owned: BTreeSet::from([100]), ..Default::default() };
+        let lib = library_with(&owned);
+        assert_eq!((lib.games[0].unlocked(), lib.games[0].total()), (3, 6));
+        // Base game done and no DLC owned: 100%, like Steam.
+        let mut done = game_with_sets(vec![ach("base1", 0, true), ach("a1", 1, false), ach("b1", 2, false)]);
+        let locked = locked_sets(&done, &BTreeSet::new());
+        for a in done.achievements.as_mut().unwrap() {
+            a.dlc_locked = locked.contains(&a.set);
+        }
+        assert!(done.is_perfect());
+    }
+
+    #[test]
+    fn pins_end_when_you_get_the_achievement() {
+        let lib = Library {
+            steam_id: String::new(),
+            synced_at: 0,
+            persona: String::new(),
+            avatar: String::new(),
+            country: String::new(),
+            games: vec![game_with_sets(vec![ach("got", 0, true), ach("todo", 0, false)])],
+        };
+        assert!(pin_open(&lib, "7/todo"));
+        assert!(!pin_open(&lib, "7/got"), "already unlocked");
+        assert!(!pin_open(&lib, "7/gone"), "not in the game anymore");
+        assert!(!pin_open(&lib, "8/todo"), "not in the library");
+        assert!(!pin_open(&lib, "7"), "a game, not an achievement");
+    }
+
+    #[test]
+    fn old_files_load_without_the_new_fields() {
+        let g: Game = serde_json::from_str(
+            r#"{"appid":1,"name":"A","playtime_minutes":5,"last_played":0,"achievements":[{"api_name":"x","name":"X","description":"","unlocked":true,"unlock_time":1,"global_percent":2.5}]}"#,
+        )
+        .unwrap();
+        assert_eq!(g.info_version, 0, "loaded again once");
+        assert!(g.sets.is_empty() && g.added.is_none());
+        let a = &g.achievement_list()[0];
+        assert!(!a.hidden && a.set == 0);
+        // Nothing new is written for plain games.
+        let text = serde_json::to_string(&g).unwrap();
+        assert!(!text.contains("sets") && !text.contains("\"set\"") && !text.contains("hidden") && !text.contains("added"));
+        let c: Choices = serde_json::from_str(r#"{"hidden":[1]}"#).unwrap();
+        assert!(c.notes.is_empty() && c.pinned.is_empty() && c.dlc_owned.is_empty());
+        assert_eq!(note_key(5, None), "5");
+        assert_eq!(note_key(5, Some("ACH_1")), "5/ACH_1");
+        assert_eq!(note_key(5, Some("")), "5");
+    }
+
+    #[test]
+    fn play_log_keeps_400_days() {
+        let day = 86_400;
+        let now = 1000 * day;
+        let entry = |t, appid| PlayEntry { t, from: 0, appid, minutes: 30 };
+        let old = PlayLog { since: now - 600 * day, entries: vec![entry(now - 500 * day, 1), entry(now - 10 * day, 2)] };
+        let merged = merge_play(old, &[entry(now - day, 3)], now - 2 * day, now);
+        assert_eq!(merged.entries.iter().map(|e| e.appid).collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(merged.since, now - 400 * day, "the log can't start before what it keeps");
+        // A new log starts at the refresh before (the first entries are from after it).
+        let first = merge_play(PlayLog::default(), &[entry(now - 60, 4)], now - day, now);
+        assert_eq!(first.since, now - day);
+        // The very first refresh: the log starts now, with nothing in it.
+        let empty = merge_play(PlayLog::default(), &[], 0, now);
+        assert_eq!((empty.since, empty.entries.len()), (now, 0));
+        // Old files without "from" load.
+        let e: PlayEntry = serde_json::from_str(r#"{"t":5,"appid":1,"minutes":2}"#).unwrap();
+        assert_eq!(e.from, 0);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! limit at Steam (100,000 calls), far more than one person ever needs.
 //! Docs: https://developer.valvesoftware.com/wiki/Steam_Web_API
 
+use crate::store::AchievementSet;
 use reqwest::blocking::Client;
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
@@ -39,6 +40,18 @@ pub struct GameAchievement {
     pub icon: String,
     pub icon_gray: String,
     pub percent: Option<f64>,
+    /// Secret until you get it (Steam's "hidden" achievements).
+    pub hidden: bool,
+    /// Its Achievement Set (0 = the base game).
+    pub set: u32,
+}
+
+/// A game's list of achievements and its Achievement Sets (base game and DLC).
+#[derive(Debug, Clone, Default)]
+pub struct GameInfo {
+    pub list: HashMap<String, GameAchievement>,
+    /// The sets besides the base game (empty for most games).
+    pub sets: Vec<AchievementSet>,
 }
 
 /// A percent from Steam: sometimes a number, sometimes text.
@@ -171,11 +184,18 @@ impl Steam {
         })
     }
 
-    /// The game the player is in right now ("" = not playing, or the profile is private).
-    /// One small request: the window asks every few minutes, to refresh right after playing.
-    pub fn now_playing(&self, steam_id: &str) -> Result<String, String> {
+    /// The game the player is in right now: (name, app id); ("", None) = not playing, or the
+    /// profile is private. One small request: the window asks every few minutes when Steam
+    /// is not on this computer, to refresh right after playing.
+    pub fn now_playing(&self, steam_id: &str) -> Result<(String, Option<u32>), String> {
         let player = self.player_summaries(&[steam_id.to_string()])?.into_iter().next();
-        Ok(player.and_then(|p| p.gameextrainfo.or(p.gameid)).unwrap_or_default())
+        Ok(match player {
+            Some(p) => {
+                let appid = p.gameid.as_deref().and_then(|id| id.parse().ok());
+                (p.gameextrainfo.or(p.gameid).unwrap_or_default(), appid)
+            }
+            None => (String::new(), None),
+        })
     }
 
     /// Turns a custom profile name, a profile URL, or a SteamID64 into a SteamID64.
@@ -536,62 +556,122 @@ impl Steam {
             .collect())
     }
 
-    /// Every achievement of a game with its name, description (hidden ones too), icons and
-    /// how many players have it, in ONE request. Empty when Steam has no list for this game.
-    pub fn game_achievements(&self, appid: u32) -> Result<HashMap<String, GameAchievement>, String> {
-        #[derive(Deserialize)]
-        struct Resp {
-            #[serde(default)]
-            response: Inner,
-        }
-        #[derive(Deserialize, Default)]
-        struct Inner {
-            #[serde(default)]
-            achievements: Vec<Entry>,
-        }
-        #[derive(Deserialize)]
-        struct Entry {
-            internal_name: String,
-            #[serde(default)]
-            localized_name: String,
-            #[serde(default)]
-            localized_desc: String,
-            #[serde(default)]
-            icon: String,
-            #[serde(default)]
-            icon_gray: String,
-            #[serde(default)]
-            player_percent_unlocked: serde_json::Value,
-        }
+    /// Every achievement of a game with its name, description (hidden ones too), icons, how many
+    /// players have it and its Achievement Set, in ONE request. Empty when Steam has no list for
+    /// this game.
+    pub fn game_achievements(&self, appid: u32) -> Result<GameInfo, String> {
         let appid_text = appid.to_string();
         let (status, body) = self.get(
             "/IPlayerService/GetGameAchievements/v1/",
             &[("appid", &appid_text), ("language", "english")],
         )?;
         if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
-            return Ok(HashMap::new());
+            return Ok(GameInfo::default());
+        }
+        parse_game_achievements(appid, &body)
+            .map_err(|_| format!("Steam gave an unexpected answer for the achievement list ({status})."))
+    }
+
+    /// How many people play this game right now (None when Steam doesn't say).
+    pub fn current_players(&self, appid: u32) -> Result<Option<u64>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            response: Inner,
+        }
+        #[derive(Deserialize)]
+        struct Inner {
+            #[serde(default)]
+            player_count: Option<u64>,
+            #[serde(default)]
+            result: u32,
+        }
+        let appid_text = appid.to_string();
+        let (status, body) = self.get("/ISteamUserStats/GetNumberOfCurrentPlayers/v1/", &[("appid", &appid_text)])?;
+        if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+            return Ok(None);
         }
         let resp: Resp = serde_json::from_str(&body)
-            .map_err(|_| format!("Steam gave an unexpected answer for the achievement list ({status})."))?;
-        let url = |file: &str| {
-            if file.is_empty() { String::new() } else { format!("{ACHIEVEMENT_ICONS}/{appid}/{file}") }
-        };
-        Ok(resp
-            .response
-            .achievements
-            .into_iter()
-            .map(|e| {
-                let a = GameAchievement {
-                    name: e.localized_name,
-                    description: e.localized_desc,
-                    icon: url(&e.icon),
-                    icon_gray: url(&e.icon_gray),
-                    percent: percent(&e.player_percent_unlocked),
-                };
-                (e.internal_name, a)
-            })
-            .collect())
+            .map_err(|_| format!("Steam gave an unexpected answer for the number of players ({status})."))?;
+        // result 1 = OK; anything else (like 42 = no match) means Steam has no number.
+        Ok(resp.response.player_count.filter(|_| resp.response.result == 1))
     }
+}
+
+/// Reads Steam's answer for IPlayerService/GetGameAchievements.
+fn parse_game_achievements(appid: u32, body: &str) -> Result<GameInfo, serde_json::Error> {
+    #[derive(Deserialize)]
+    struct Resp {
+        #[serde(default)]
+        response: Inner,
+    }
+    #[derive(Deserialize, Default)]
+    struct Inner {
+        #[serde(default)]
+        achievements: Vec<Entry>,
+        #[serde(default)]
+        groups: Vec<Group>,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        internal_name: String,
+        #[serde(default)]
+        localized_name: String,
+        #[serde(default)]
+        localized_desc: String,
+        #[serde(default)]
+        icon: String,
+        #[serde(default)]
+        icon_gray: String,
+        #[serde(default)]
+        player_percent_unlocked: serde_json::Value,
+        #[serde(default)]
+        hidden: bool,
+        #[serde(default)]
+        groupid: u32,
+    }
+    #[derive(Deserialize)]
+    struct Group {
+        groupid: u32,
+        #[serde(default)]
+        localized_name: String,
+        #[serde(default)]
+        dlcappid: u32,
+        #[serde(default)]
+        developeronly: bool,
+    }
+    let resp: Resp = serde_json::from_str(body)?;
+    let url = |file: &str| {
+        if file.is_empty() { String::new() } else { format!("{ACHIEVEMENT_ICONS}/{appid}/{file}") }
+    };
+    let list = resp
+        .response
+        .achievements
+        .into_iter()
+        .map(|e| {
+            let a = GameAchievement {
+                name: e.localized_name,
+                description: e.localized_desc,
+                icon: url(&e.icon),
+                icon_gray: url(&e.icon_gray),
+                percent: percent(&e.player_percent_unlocked),
+                hidden: e.hidden,
+                set: e.groupid,
+            };
+            (e.internal_name, a)
+        })
+        .collect();
+    let sets = resp
+        .response
+        .groups
+        .into_iter()
+        .filter(|g| g.groupid != 0 && !g.developeronly)
+        .map(|g| AchievementSet {
+            id: g.groupid,
+            name: if g.localized_name.trim().is_empty() { format!("Extra set {}", g.groupid) } else { g.localized_name.trim().to_string() },
+            dlc: g.dlcappid,
+        })
+        .collect();
+    Ok(GameInfo { list, sets })
 }
 
 /// The parameters of GetOwnedGames.
@@ -644,6 +724,9 @@ pub struct SchemaAchievement {
     pub icon: String,
     #[serde(default)]
     pub icongray: String,
+    /// 1 = hidden until you get it.
+    #[serde(default)]
+    pub hidden: u8,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
@@ -764,7 +847,34 @@ Fix: open https://steamcommunity.com/my/edit/settings and set both
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_profile;
+    use super::{looks_like_profile, parse_game_achievements};
+
+    #[test]
+    fn reads_achievement_sets_and_hidden_marks() {
+        // Shortened from Steam's real answer for PowerWash Simulator (base game + DLC packs).
+        let body = r#"{"response":{"achievements":[
+            {"internal_name":"BASE_1","localized_name":"Clean","localized_desc":"Wash a van","icon":"a.jpg","icon_gray":"b.jpg","hidden":false,"player_percent_unlocked":"81.5","groupid":0},
+            {"internal_name":"SECRET","localized_name":"Hidden","localized_desc":"Spoiler","hidden":true,"player_percent_unlocked":2.1},
+            {"internal_name":"SB_1","localized_name":"Pineapple","localized_desc":"","hidden":false,"player_percent_unlocked":"4.2","groupid":1}],
+          "groups":[
+            {"groupid":0,"localized_name":"","dlcappid":0,"developeronly":false},
+            {"groupid":1,"localized_name":"PowerWash Simulator – SpongeBob SquarePants Special Pack","dlcappid":2236950,"developeronly":false},
+            {"groupid":2,"localized_name":"Test set","dlcappid":0,"developeronly":true},
+            {"groupid":3,"localized_name":"  ","dlcappid":0}],
+          "schema_version":22}}"#;
+        let info = parse_game_achievements(1290000, body).unwrap();
+        assert_eq!(info.list.len(), 3);
+        assert_eq!(info.list["BASE_1"].percent, Some(81.5));
+        assert!(info.list["BASE_1"].icon.ends_with("/1290000/a.jpg"));
+        assert!(info.list["SECRET"].hidden && info.list["SECRET"].set == 0);
+        assert_eq!(info.list["SB_1"].set, 1);
+        // The base game and sets only the developers see are not listed; a set without a name gets one.
+        let sets: Vec<(u32, &str, u32)> = info.sets.iter().map(|s| (s.id, s.name.as_str(), s.dlc)).collect();
+        assert_eq!(sets, vec![(1, "PowerWash Simulator – SpongeBob SquarePants Special Pack", 2236950), (3, "Extra set 3", 0)]);
+        // Games without sets: an answer without "groups".
+        let plain = parse_game_achievements(1, r#"{"response":{"achievements":[{"internal_name":"A"}]}}"#).unwrap();
+        assert!(plain.sets.is_empty() && plain.list["A"].set == 0 && !plain.list["A"].hidden);
+    }
 
     #[test]
     fn profile_links_and_ids() {

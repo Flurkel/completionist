@@ -163,6 +163,10 @@
         </div>
       </section>
       <section>
+        <h3>Achievements</h3>
+        <label class="toggle"><input type="checkbox" id="setSpoiler"> <span>Spoiler shield <span class="muted small">— hides what Steam's secret achievements say until you click them (they often spoil the story)</span></span></label>
+      </section>
+      <section>
         <h3>App</h3>
         <label class="toggle"><input type="checkbox" id="setAutostart"> <span>Start with Windows <span class="muted small">— opens minimized when you turn on your computer</span></span></label>
         <div class="row set-update">
@@ -184,7 +188,7 @@
             <button type="button" data-min="30" role="radio">Every 30 min</button>
             <button type="button" data-min="60" role="radio">Every hour</button>
           </div>
-          <label class="toggle"><input type="checkbox" id="setAfterPlay"> <span>Also right after you stop playing a game <span class="muted small">— Steam tells the app what you play</span></span></label>
+          <label class="toggle"><input type="checkbox" id="setAfterPlay"> <span>Also while you play, and right after you stop <span class="muted small">— Steam on this PC tells the app what you play; your new achievements show up every 2 minutes</span></span></label>
         </div>
         <div class="set-steam">
           <div><b>Steam API key</b> <span class="muted small" id="setSteamText"></span></div>
@@ -200,7 +204,7 @@
       <section>
         <h3>Your data</h3>
         <p class="muted small set-data-text">Everything stays on this computer: your SteamID and key, your games and achievements,
-          your friends' public game data, goals and settings. Completionist has no server, so nothing about you is stored anywhere else.
+          your friends' public game data, goals, notes and settings. Completionist has no server, so nothing about you is stored anywhere else.
           The app only talks to Steam (with your key) and to GitHub (updates and news).</p>
         <div class="row">
           <button class="btn small" id="setBackup">Save a backup</button>
@@ -209,7 +213,7 @@
           <button class="btn small ghost" id="setDataFolder">Open my data folder</button>
           <button class="link" id="setDataLegal">Privacy &amp; terms</button>
         </div>
-        <div class="muted small" id="setBackupMsg">A backup keeps your goals, game times, hidden games, plan choices and look in one file,
+        <div class="muted small" id="setBackupMsg">A backup keeps your goals, game times, notes, pins, hidden games, plan choices and look in one file,
           for a new PC or if something goes wrong. Your Steam key is not in it.</div>
       </section>
     </div>
@@ -346,17 +350,22 @@
     if (section === "key") setTimeout(() => { $("setKey").scrollIntoView({ block: "center" }); $("setKey").focus(); }, 50);
   }
 
-  // ---------- Refresh by itself (app.js reads these two from localStorage) ----------
-  const AUTO_KEY = "completionist.autoRefresh", AFTER_KEY = "completionist.refreshAfterPlay";
+  // ---------- Refresh by itself + spoiler shield (app.js reads these from localStorage) ----------
+  const AUTO_KEY = "completionist.autoRefresh", AFTER_KEY = "completionist.refreshAfterPlay", SPOILER_KEY = "completionist.spoilerShield";
   function renderAuto() {
-    let min = "30", after = true;
-    try { min = localStorage.getItem(AUTO_KEY) ?? "30"; after = localStorage.getItem(AFTER_KEY) !== "off"; } catch { }
+    let min = "30", after = true, shield = true;
+    try {
+      min = localStorage.getItem(AUTO_KEY) ?? "30";
+      after = localStorage.getItem(AFTER_KEY) !== "off";
+      shield = localStorage.getItem(SPOILER_KEY) !== "off";
+    } catch { }
     $("setAuto").querySelectorAll("button").forEach(b => {
       const on = b.dataset.min === min;
       b.classList.toggle("on", on);
       b.setAttribute("aria-checked", String(on));
     });
     $("setAfterPlay").checked = after;
+    $("setSpoiler").checked = shield;
   }
   function setAuto(min) {
     try { localStorage.setItem(AUTO_KEY, min); } catch { }
@@ -585,6 +594,10 @@
     $("setDataFolder").addEventListener("click", () => tauri && tauri.core.invoke("open_data_folder").catch(() => { }));
     $("setAuto").querySelectorAll("button").forEach(b => b.addEventListener("click", () => setAuto(b.dataset.min)));
     $("setAfterPlay").addEventListener("change", e => { try { localStorage.setItem(AFTER_KEY, e.target.checked ? "on" : "off"); } catch { } });
+    $("setSpoiler").addEventListener("change", e => {
+      try { localStorage.setItem(SPOILER_KEY, e.target.checked ? "on" : "off"); } catch { }
+      document.dispatchEvent(new Event("spoiler-shield")); // app.js draws the lists again
+    });
     $("setBackup").addEventListener("click", onBackup);
     $("setRestore").addEventListener("click", () => $("setRestoreFile").click());
     $("setRestoreFile").addEventListener("change", e => { onRestoreFile(e.target.files[0]); e.target.value = ""; });

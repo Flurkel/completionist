@@ -48,13 +48,16 @@ question every completionist has: **which game can I get to 100% next, and when?
 
 | | |
 |---|---|
-| **Overview** | Your level and XP, total completion, games at 100%, this week and month, your streak, the games you played lately ("Jump back in") and "Play next" tips. |
+| **Overview** | Your level and XP, total completion, games at 100%, this week and month, your streak, the games you played lately ("Jump back in"), "Play next" tips, and "Easy wins": the achievements most players have, from all your games. |
+| **While you play** | The game you play shows at the top of the Overview, with your % and the achievements to go for. New achievements show up every 2 minutes while you play. |
+| **Working on** | Pin the achievements you are hunting, from any game. They stay on the Overview until you get them. |
 | **Levels and rarity** | Every achievement has a rarity, like loot: Common, Uncommon, Rare, Epic or Legendary. Rarer achievements give more XP, and every 100% game gives a bonus. Climb from Rookie to Legend. |
-| **Progress** | A trophy case with every game you got to 100%, badges that stay yours forever, your rarest achievements, your achievements by rarity, streaks and achievements per month. |
-| **All games** | Every game as a picture with its %, or as a table. Filter with one click: Unfinished, Almost done, Easy to 100%, 100%. |
-| **Game details** | Missing achievements, easiest first, with their rarity and XP. Guide buttons (YouTube / Google) for every achievement, which friends own the game, and a Play button that starts it in Steam. |
+| **Progress** | A trophy case with every game you got to 100%, badges that stay yours forever, your rarest achievements, your achievements by rarity, streaks, achievements per month, and which games to finish to raise your Steam average completion. |
+| **All games** | Every game as a picture with its %, or as a table. Filter with one click: Unfinished, Almost done, Easy to 100%, 100%, Installed. |
+| **Game details** | Missing achievements, easiest first, with their rarity and XP. Guide buttons (YouTube / Google) for every achievement, your own notes, which friends own the game and which of them miss the same achievements ("Hunt together"), how many people play it right now, and a Play button that starts it in Steam. |
+| **Counts like Steam** | Achievements of DLC you don't own don't count for 100%, like on your Steam profile. Steam's secret achievements stay hidden until you click them, so they don't spoil the story. |
 | **Difficulty 1-10** | For every game, from how rare its hardest achievement is (plus a little extra for a long grind). |
-| **Plan** | Click how many hours you play on weekdays and in the weekend. You get your week, day by day, and the date each game reaches 100%. Mark a game "Play first" or "Not now". |
+| **Plan** | Click how many hours you play on weekdays and in the weekend. You get your week, day by day, and the date each game reaches 100% (installed games first). "Tonight" shows what fits in the time you have now, and "Planned vs played" compares your plan with how much you really played. Mark a game "Play first" or "Not now". |
 | **Game lengths** | How long a game takes to 100%: your own time comes first (quick buttons from 5 to 100 hours, and "Look up" opens HowLongToBeat to help you guess). Without it, the app uses the playtime of friends who got 100%, or a guess from how fast you are going. The Plan shows the day you get there. |
 | **Goals** | "Unlock 30 achievements this month" or "100% this game", with a new game as a reward. |
 | **Friends** | What your friends play, compare achievements, open their profile, and find multiplayer games you **all** own ("Play together"). |
@@ -125,6 +128,10 @@ Games you marked as private on Steam are left out.
 
 **Why don't I see my friends?**
 Your **Friends list** must be public too. Friends only show their games if their own game details are public.
+
+**Why is a game 100% when I don't have the DLC achievements?**
+Like on your Steam profile, achievements of DLC you don't own don't count. Steam doesn't tell apps which DLC you own:
+a DLC counts as soon as you have one of its achievements, or when you click **I own it** in the game window.
 
 **How is the difficulty worked out?**
 From the share of players who have the rarest achievement: 100% of players → 1, 10% → 4, 1% → 7, 0.1% or less → 10.

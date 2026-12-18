@@ -159,7 +159,10 @@ mod tests {
             global_percent: percent,
             icon: String::new(),
             icon_gray: String::new(),
+            hidden: false,
+            set: 0,
             impossible: false,
+            dlc_locked: false,
         }
     }
 
@@ -174,6 +177,10 @@ mod tests {
             image: String::new(),
             rarity_loaded: true,
             schema_loaded: true,
+            sets: Vec::new(),
+            info_version: crate::store::INFO_VERSION,
+            checked_at: 0,
+            added: None,
             hidden: false,
         }
     }

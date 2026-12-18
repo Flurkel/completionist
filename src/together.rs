@@ -134,6 +134,26 @@ pub fn modes(players: &[u32], features: &[u32]) -> Option<Modes> {
     Some(Modes { labels, coop, pvp })
 }
 
+/// How one game can be played together (for the game window), from the store details: cached
+/// for 3 days, else one store request. None: single-player only, not a store game, or the
+/// store could not be reached.
+pub fn modes_of(steam: &Steam, appid: u32, country: &str) -> Option<Modes> {
+    let mut cache: BTreeMap<u32, StoreInfo> = store::read_data("store_cache.json").unwrap_or_default();
+    let t = now();
+    if cache.get(&appid).is_none_or(|i| t.saturating_sub(i.checked_at) > FRESH_FOR)
+        && let Ok(items) = steam.store_items(&[appid], country)
+    {
+        // Not in the answer = not in the store: remember that too.
+        cache.insert(appid, StoreInfo { checked_at: t, ..Default::default() });
+        for item in &items {
+            cache.insert(item.appid, StoreInfo::from_item(item, t));
+        }
+        let _ = store::write_data("store_cache.json", &cache);
+    }
+    let info = cache.get(&appid).filter(|i| i.game)?;
+    modes(&info.players, &info.features)
+}
+
 /// One person in the group: their games (app id → minutes played).
 pub struct Member {
     pub steam_id: String,

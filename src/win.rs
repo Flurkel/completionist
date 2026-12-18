@@ -185,6 +185,172 @@ pub mod vault {
     pub fn delete(_target: &str) {}
 }
 
+// ---------- Steam on this computer (read only) ----------
+// Steam writes the game you are playing in the registry, and keeps a small text file per
+// installed game. Reading them needs no internet and no Steam request.
+
+/// Reads a value under HKEY_CURRENT_USER\Software\Valve\Steam.
+#[cfg(windows)]
+mod registry {
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+
+    // HKEY_CURRENT_USER: a "handle" with the value 0x80000001, sign-extended like Windows does.
+    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+    const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    const STEAM_KEY: &str = "Software\\Valve\\Steam";
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(key: isize, sub_key: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn number(value: &str) -> Option<u32> {
+        let (key, name) = (wide(STEAM_KEY), wide(value));
+        let mut data: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: Windows writes at most `size` (4) bytes into `data`.
+        let status = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, null_mut(), &mut data as *mut u32 as *mut c_void, &mut size)
+        };
+        (status == 0).then_some(data)
+    }
+
+    pub fn text(value: &str) -> Option<String> {
+        let (key, name) = (wide(STEAM_KEY), wide(value));
+        let mut size: u32 = 0;
+        // SAFETY: the first call only asks how many bytes the text needs.
+        let status = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size) };
+        if status != 0 || size == 0 || size > 64 * 1024 {
+            return None;
+        }
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        let mut size_bytes = (buf.len() * 2) as u32;
+        // SAFETY: the buffer has room for `size_bytes` bytes; Windows ends the text with a 0.
+        let status = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, null_mut(), buf.as_mut_ptr() as *mut c_void, &mut size_bytes)
+        };
+        if status != 0 {
+            return None;
+        }
+        let len = buf.iter().position(|&w| w == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
+    }
+}
+
+/// Is Steam installed for this Windows user? (Then the app can see the running game and the
+/// installed games without asking Steam's servers.)
+pub fn steam_here() -> bool {
+    steam_folder().is_some()
+}
+
+/// The Steam folder, like C:\Program Files (x86)\Steam.
+#[cfg(windows)]
+pub fn steam_folder() -> Option<std::path::PathBuf> {
+    let path = registry::text("SteamPath")?;
+    let path = std::path::PathBuf::from(path.replace('/', "\\"));
+    path.is_dir().then_some(path)
+}
+
+#[cfg(not(windows))]
+pub fn steam_folder() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// The game Steam is running right now (its app id), if any.
+#[cfg(windows)]
+pub fn running_game() -> Option<u32> {
+    registry::number("RunningAppID").filter(|&id| id != 0)
+}
+
+#[cfg(not(windows))]
+pub fn running_game() -> Option<u32> {
+    None
+}
+
+/// The games installed on this computer: app id → size on disk (bytes). Empty without Steam.
+pub fn installed_games() -> std::collections::BTreeMap<u32, u64> {
+    let mut found = std::collections::BTreeMap::new();
+    let Some(steam) = steam_folder() else { return found };
+    let vdf = std::fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
+    let mut folders: Vec<std::path::PathBuf> = vec![steam.clone()];
+    for path in library_paths(&vdf) {
+        let path = std::path::PathBuf::from(path);
+        if !folders.contains(&path) {
+            folders.push(path);
+        }
+    }
+    for folder in folders {
+        let Ok(entries) = std::fs::read_dir(folder.join("steamapps")) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
+                continue;
+            }
+            if let Ok(text) = std::fs::read_to_string(entry.path())
+                && let Some((appid, size)) = installed_from_manifest(&text)
+            {
+                found.insert(appid, size);
+            }
+        }
+    }
+    found
+}
+
+/// The quoted words of one line of Steam's text files ("key"  "value"), with \\ read as \.
+fn quoted(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            continue;
+        }
+        let mut word = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        word.push(next);
+                    }
+                }
+                '"' => break,
+                c => word.push(c),
+            }
+        }
+        words.push(word);
+    }
+    words
+}
+
+/// The library folders in Steam's libraryfolders.vdf (every "path" line).
+fn library_paths(vdf: &str) -> Vec<String> {
+    vdf.lines()
+        .map(quoted)
+        .filter(|w| w.len() == 2 && w[0].eq_ignore_ascii_case("path"))
+        .map(|w| w[1].clone())
+        .collect()
+}
+
+/// (app id, size on disk) from an appmanifest_<id>.acf file, when the game is fully installed
+/// (StateFlags has the "installed" bit, 4).
+fn installed_from_manifest(acf: &str) -> Option<(u32, u64)> {
+    let (mut appid, mut flags, mut size) = (None, 0u32, 0u64);
+    for words in acf.lines().map(quoted).filter(|w| w.len() == 2) {
+        match words[0].to_ascii_lowercase().as_str() {
+            "appid" => appid = appid.or_else(|| words[1].parse().ok()),
+            "stateflags" => flags = words[1].parse().unwrap_or(0),
+            "sizeondisk" => size = words[1].parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    appid.filter(|_| flags & 4 != 0).map(|id| (id, size))
+}
+
 /// The first Steam API key (32 letters and numbers) in a text, like the clipboard.
 pub fn find_key(text: &str) -> Option<String> {
     text.split(|c: char| !c.is_ascii_hexdigit())
@@ -200,5 +366,43 @@ mod tests {
         assert_eq!(super::find_key("no key here, 12345"), None);
         // 33 letters is not a key; neither is a longer run.
         assert_eq!(super::find_key(&"a".repeat(33)), None);
+    }
+
+    #[test]
+    fn reads_steam_library_files() {
+        let vdf = r#""libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+		"apps"
+		{
+			"228980"		"406164032"
+		}
+	}
+	"1"
+	{
+		"path"		"D:\\SteamLibrary"
+	}
+}"#;
+        assert_eq!(super::library_paths(vdf), vec!["C:\\Program Files (x86)\\Steam", "D:\\SteamLibrary"]);
+        let acf = |flags: u32| {
+            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"1290000\"\n\t\"name\"\t\t\"PowerWash \\\"Simulator\\\"\"\n\t\"StateFlags\"\t\t\"{flags}\"\n\t\"SizeOnDisk\"\t\t\"9876543210\"\n\t\"UserConfig\"\n\t{{\n\t\t\"language\"\t\t\"english\"\n\t}}\n}}")
+        };
+        assert_eq!(super::installed_from_manifest(&acf(4)), Some((1290000, 9_876_543_210)));
+        // Being updated (4 + 2) is still installed; only downloading (1026 without 4) is not.
+        assert_eq!(super::installed_from_manifest(&acf(6)), Some((1290000, 9_876_543_210)));
+        assert_eq!(super::installed_from_manifest(&acf(1026)), None);
+        assert_eq!(super::installed_from_manifest("nothing here"), None);
+        assert_eq!(super::quoted(r#"  "name"  "A \"quoted\" game \\ ok" "#), vec!["name", "A \"quoted\" game \\ ok"]);
+    }
+
+    #[test]
+    fn steam_on_this_computer_never_fails() {
+        // Works with and without Steam installed: only checks nothing crashes.
+        let _ = super::running_game();
+        let installed = super::installed_games();
+        assert!(installed.values().all(|&size| size < u64::MAX));
     }
 }

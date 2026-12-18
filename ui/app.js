@@ -77,6 +77,15 @@ const ICONS = {
   copy: ["M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
   ban: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "m4.9 4.9 14.2 14.2"],
   flask: ["M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2", "M6.453 15h11.094", "M8.5 2h7"],
+  // 0.5.0-beta.9: pins, notes, spoiler shield, installed games, sets, tonight, players online
+  pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
+  note: ["M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"],
+  eyeOff: ["M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49", "M14.084 14.158a3 3 0 0 1-4.242-4.242", "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143", "m2 2 20 20"],
+  hardDrive: ["M22 12H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z", "M6 16h.01", "M10 16h.01"],
+  layers: ["M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z", "m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65", "m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"],
+  moon: ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"],
+  activity: ["M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"],
+  target: ["M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z", "M12 6a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z", "M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"],
 };
 /** An icon as an <svg> element, sized like the text around it. */
 function uiIcon(name, extraClass = "") {
@@ -160,6 +169,65 @@ function levelBadge(level, size = "") {
 }
 const xpChip = (xp, title = "XP you get when this game is 100%") =>
   xp > 0 ? el("span", { className: "chip-xp", title }, uiIcon("zap"), `+${num(xp)} XP`) : null;
+
+// ---------- Spoiler shield (Settings → Achievements) ----------
+// Steam keeps some achievements secret until you get them: their text often spoils the story.
+// With the shield on (the default), the app hides that text until you click it.
+const revealed = new Set(); // "appid/apiName" you chose to see (until the app closes)
+function shieldOn() {
+  try { return localStorage.getItem("completionist.spoilerShield") !== "off"; } catch { return true; }
+}
+/** An achievement's description, or a "click to show" button for a secret one you don't have. */
+function achDesc(a, appid) {
+  const key = `${appid}/${a.apiName}`;
+  if (a.hidden && !a.unlocked && shieldOn() && !revealed.has(key)) {
+    return el("div", { className: "desc" }, el("button", { type: "button", className: "spoiler",
+      title: "Steam keeps this achievement secret until you get it: it may spoil the story. Click to show it anyway.",
+      onclick: e => {
+        e.stopPropagation();
+        revealed.add(key);
+        e.currentTarget.replaceWith(document.createTextNode(a.description || "No description."));
+      } }, uiIcon("eyeOff"), "Secret achievement: click to show"));
+  }
+  return el("div", { className: "desc", textContent: a.description || "Hidden achievement" });
+}
+
+/** Your own note (on a game or an achievement), with a small pen icon. */
+const noteLine = text => text ? el("div", { className: "my-note" }, uiIcon("note"), el("span", { textContent: text })) : null;
+
+/** Find a guide for an achievement: a YouTube video (`video`) or a web search. */
+function guideBtn(a, gameName, video) {
+  const label = video ? "Find a video guide (YouTube)" : "Search a guide on the web";
+  return el("button", { className: "icon-btn", type: "button", title: label, "aria-label": label,
+    onclick: e => { e.stopPropagation(); call("open_achievement_guide", { game: gameName, achievement: a.name, video }).catch(() => { }); } },
+    uiIcon(video ? "play" : "search"));
+}
+
+/** Pins an achievement to "Working on" (Overview) or unpins it. `appid`: its game. */
+async function setPin(appid, a, pinned) {
+  try {
+    const res = await call("set_pin", { appid, apiName: a.apiName, pinned });
+    setData(res.dashboard);
+    if (openGameId === appid && $("gameDialog").open) renderGame(res.game, false);
+    if (nowPlaying.appid === appid) { nowPlaying.game = res.game; renderNowPlaying(); }
+    toast(pinned ? `Pinned: ${a.name}. It stays on the Overview until you get it.` : `Unpinned: ${a.name}.`, "ok");
+  } catch { }
+}
+function pinBtn(appid, a) {
+  const label = a.pinned ? "Unpin (stop working on it)" : "Pin to “Working on” on the Overview";
+  return el("button", { className: "icon-btn" + (a.pinned ? " on" : ""), type: "button", title: label, "aria-label": label,
+    onclick: e => { e.stopPropagation(); setPin(appid, a, !a.pinned); } }, uiIcon("pin"));
+}
+
+/** "12.3 GB" for a size in bytes. */
+function sizeText(bytes) {
+  if (!bytes) return "";
+  const gb = bytes / 1e9;
+  return gb >= 1 ? `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
+/** A small "Installed" chip, when Steam on this computer says the game is installed. */
+const installedChip = g => D?.localSteam && g.installed
+  ? el("span", { className: "chip-soft inst", title: "Installed on this computer" }, uiIcon("hardDrive"), "Installed") : null;
 
 /** Starts a game in Steam (the Steam app opens it, or offers to install it). */
 function playGame(g) {
@@ -394,6 +462,7 @@ function snapshot() {
     xp: D.level ? D.level.xp : 0,
     level: D.level ? D.level.level : 0,
     perfect: new Set(D.games.filter(g => g.total > 0 && g.unlocked === g.total).map(g => g.id)),
+    syncedAt: D.syncedAt || 0,
   };
 }
 
@@ -418,10 +487,22 @@ function celebrate(before, first = false) {
       text: [gained > 0 && up ? `+${num(gained)} achievement${gained === 1 ? "" : "s"}` : "", xp > 0 ? `+${num(xp)} XP` : ""].filter(Boolean).join(" · ") || "Nice work.",
       action: ["See progress", () => goTab("progress")] });
   }
-  const fresh = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked === g.total && !before.perfect.has(g.id));
+  // New 100% games. Not the ones that only got there because DLC you don't own stopped counting
+  // (their last achievement is older than the refresh before).
+  const fresh = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked === g.total && !before.perfect.has(g.id)
+    && (g.perfectAt || 0) >= before.syncedAt);
   for (const g of fresh.slice(0, 2)) {
     showCelebration({ gold: true, sparks: true, art: gameImg(g), kicker: [uiIcon("trophy"), " 100% complete"], title: g.name,
-      text: `Every achievement! +${num(g.xp)} XP in total. It's in your trophy case now.`, action: ["Open", () => openGame(g.id)] });
+      text: `${g.dlcLocked ? "Every base game achievement" : "Every achievement"}! +${num(g.xp)} XP in total. It's in your trophy case now.`,
+      action: ["Open", () => openGame(g.id)] });
+  }
+  // Steam added achievements to a game (an update or DLC).
+  const added = D.games.filter(g => !g.hidden && g.added && g.added.at >= before.syncedAt && g.total > g.unlocked);
+  for (const g of added.slice(0, 2)) {
+    const n = g.added.count, left = g.total - g.unlocked;
+    showCelebration({ art: gameImg(g), kicker: [uiIcon("sparkle"), " New achievements"], title: g.name,
+      text: `Steam added ${num(n)} achievement${n === 1 ? "" : "s"} to this game. ${num(left)} to go for 100%.`,
+      action: ["See them", () => openGame(g.id)] });
   }
 }
 
@@ -474,7 +555,6 @@ window.addEventListener("online", () => { if (D && !$("offlineChip").hidden) run
 // long), and right after you stop playing a game: Steam says what you play (one small request
 // every 2 minutes). "Since last time" cards wait until you look at the window.
 let pendingCelebrate = null;
-let lastPlaying = "";
 let lastAutoTry = 0; // a failed try (Steam down) waits the same time as a good refresh
 function autoMinutes() {
   let v = 30;
@@ -499,13 +579,127 @@ document.addEventListener("visibilitychange", () => {
   if (pendingCelebrate && D) { const before = pendingCelebrate; pendingCelebrate = null; celebrate(before); }
   autoTick();
 });
-setInterval(async () => {
-  if (!D || !setup.hasKey || !refreshAfterPlay() || !navigator.onLine) return;
-  let now = "";
-  try { now = await invoke("now_playing"); } catch { return; }
-  if (lastPlaying && !now) runSync(false, false, true);
-  lastPlaying = now;
-}, 120_000);
+// ---------- Now playing: the game Steam runs right now ----------
+// Steam on this computer writes the running game in Windows (no internet needed), so the app
+// looks every 15 seconds. Without Steam here it asks Steam's servers every 2 minutes. While you
+// play, the game's achievements load again every 2 minutes (1 or 2 small Steam requests), and
+// right after you stop, a normal refresh runs ("Also while you play" in Settings).
+const PLAY_LOOK_EVERY = 15_000, LIVE_EVERY = 120_000;
+const nowPlaying = { appid: 0, game: null, lastSync: 0, lastAsk: 0, got: null, loading: false };
+
+async function playTick() {
+  if (!D || !setup.hasKey || $("main").classList.contains("hidden")) return;
+  let appid = 0, steamHere = false;
+  try {
+    const r = await invoke("running_game");
+    steamHere = r.steam;
+    appid = r.appid || 0;
+  } catch { return; }
+  if (!steamHere) {
+    if (!refreshAfterPlay() || !navigator.onLine || Date.now() - nowPlaying.lastAsk < LIVE_EVERY - 5000) return;
+    nowPlaying.lastAsk = Date.now();
+    try {
+      const r = await invoke("now_playing");
+      appid = r.appid || (r.name ? -1 : 0); // -1: a game Steam has no id for
+    } catch { return; }
+  }
+  if (appid !== nowPlaying.appid) {
+    const stopped = nowPlaying.appid !== 0;
+    Object.assign(nowPlaying, { appid, game: null, got: null, lastSync: Date.now() });
+    renderNowPlaying();
+    // You stopped (or switched games): load what you got.
+    if (stopped && refreshAfterPlay()) runSync(false, false, true);
+  }
+  if (appid <= 0 || !byId.has(appid)) return;
+  if (!nowPlaying.game && !nowPlaying.loading) {
+    nowPlaying.loading = true;
+    try {
+      const g = await invoke("get_game", { appid });
+      if (nowPlaying.appid === appid) { nowPlaying.game = g; renderNowPlaying(); }
+    } catch { } finally { nowPlaying.loading = false; }
+    return;
+  }
+  // Still playing: this game's achievements again, every 2 minutes.
+  if (!refreshAfterPlay() || !navigator.onLine || syncing || Date.now() - nowPlaying.lastSync < LIVE_EVERY) return;
+  nowPlaying.lastSync = Date.now();
+  let res = null;
+  try { res = await invoke("sync_game", { appid }); } catch (e) { if (window.Help) window.Help.noteError(String(e)); }
+  if (!res || nowPlaying.appid !== appid) return;
+  if (res.changed) {
+    const before = snapshot(), old = nowPlaying.game;
+    setData(res.dashboard);
+    nowPlaying.game = res.game;
+    nowPlaying.got = newestUnlock(old, res.game) || nowPlaying.got;
+    if (openGameId === appid && $("gameDialog").open) renderGame(res.game, false);
+    if (document.hidden) { if (!pendingCelebrate) pendingCelebrate = before; } else celebrate(before);
+  }
+  renderNowPlaying();
+}
+setInterval(playTick, PLAY_LOOK_EVERY);
+setTimeout(playTick, 3000);
+
+// The spoiler shield was switched in Settings: draw everything with descriptions again.
+document.addEventListener("spoiler-shield", () => {
+  if (!D) return;
+  renderWorking();
+  renderEasy();
+  renderNowPlaying();
+  if (openGameData && $("gameDialog").open) renderGame(openGameData, false);
+});
+
+/** New data (a refresh, a pin, a note): the card shows the game as it is now. */
+async function refreshNowPlaying() {
+  const appid = nowPlaying.appid;
+  if (appid <= 0) return;
+  try {
+    const g = await invoke("get_game", { appid });
+    if (nowPlaying.appid !== appid) return;
+    nowPlaying.got = newestUnlock(nowPlaying.game, g) || nowPlaying.got;
+    nowPlaying.game = g;
+    renderNowPlaying();
+  } catch { }
+}
+
+/** The name of the newest achievement in `after` that `before` didn't have yet. */
+function newestUnlock(before, after) {
+  if (!before || !after) return null;
+  const had = new Set((before.unlockedList || []).map(a => a.apiName));
+  const fresh = (after.unlockedList || []).filter(a => !had.has(a.apiName));
+  return fresh.length ? fresh[0].name : null;
+}
+
+/** The card at the top of the Overview while you play. */
+function renderNowPlaying() {
+  const box = $("nowPlaying");
+  const g = nowPlaying.game, row = g ? byId.get(g.id) : null;
+  if (!g || !row || row.hidden) { box.hidden = true; box.replaceChildren(); return; }
+  box.hidden = false;
+  const todo = (g.locked || []).filter(a => !a.impossible);
+  const next = [...todo.filter(a => a.pinned), ...todo.filter(a => !a.pinned)].slice(0, 3).map(a => ({ ...a, appid: g.id }));
+  const frac = g.total ? g.unlocked / g.total : 0;
+  const pic = cover(row, "np-cover");
+  const checked = nowPlaying.lastSync ? ago(nowPlaying.lastSync / 1000) : "";
+  box.replaceChildren(el("div", { className: "np-card" },
+    el("div", { className: "np-art", style: `background-image:url(${JSON.stringify(gameImg(row))})` }),
+    pic,
+    el("div", { className: "np-main" },
+      el("div", { className: "np-kicker" }, el("span", { className: "live-dot" }), "Now playing"),
+      el("div", { className: "np-title" },
+        el("h2", { textContent: g.name, title: g.name }),
+        g.total ? el("b", { className: "np-pct" + (frac >= 1 ? " gold" : ""), textContent: frac >= 1 ? "★ 100%" : pct(frac) }) : null),
+      g.total ? el("div", { className: "ov-bar" }, bar(frac, barClass(frac)), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })) : null,
+      nowPlaying.got ? el("div", { className: "np-got" }, uiIcon("check"), " Just unlocked: ", el("b", { textContent: nowPlaying.got })) : null,
+      next.length
+        ? el("div", { className: "np-next" },
+          el("div", { className: "muted small np-sub", textContent: next.some(a => a.pinned) ? "Working on, then the easiest ones left" : "The easiest ones left" }),
+          ...next.map(a => achLine(a, {})))
+        : el("div", { className: "muted", textContent: g.total ? "★ You have every achievement in this game!" : "This game has no achievements." }),
+      el("div", { className: "np-foot" },
+        el("button", { className: "btn small", type: "button", textContent: "All achievements", onclick: () => openGame(g.id) }),
+        el("span", { className: "muted small", textContent: refreshAfterPlay()
+          ? `Looks for new achievements every 2 minutes while you play${checked ? ` · last look ${checked}` : ""}`
+          : "Turn on “Also while you play” in Settings to see new achievements here while you play" })))));
+}
 
 // ---------- Data ----------
 function setData(d) {
@@ -525,6 +719,7 @@ function setData(d) {
   renderPlan();
   renderGames();
   updateSyncInfo();
+  if (nowPlaying.game) refreshNowPlaying();
   if (window.Look) window.Look.onData(D); // settings.js: "most played game" background
   document.dispatchEvent(new Event("app-data")); // beta.js: what's new, updates
 }
@@ -646,23 +841,29 @@ function renderOverview() {
     el("span", { style: `--c:${color}`, textContent: `${label}: ${P.buckets[i]}` })));
   $("distNote").textContent = `${P.withAchievements} games with achievements`;
 
-  // Jump back in: unfinished games you played in the last 30 days, newest first.
+  renderWorking();
+
+  // Jump back in: unfinished games you played in the last 30 days, newest first (installed
+  // games first, when Steam on this computer says which are installed).
   const monthAgo = Date.now() / 1000 - 30 * 86400;
   const recent = D.games
     .filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.lastPlayed > monthAgo)
-    .sort((a, b) => b.lastPlayed - a.lastPlayed)
+    .sort((a, b) => installedFirst(a, b) || b.lastPlayed - a.lastPlayed)
     .slice(0, 4);
   $("continueBox").hidden = !recent.length;
   $("continueList").replaceChildren(...recent.map(jumpCard));
 
-  // Play next: the easiest to finish, without the games already shown above.
+  // Play next: the easiest to finish, without the games already shown above. Installed first.
   const shownIds = new Set(recent.map(g => g.id));
-  const next = games(D.next).filter(g => !shownIds.has(g.id));
+  const next = games(D.next).filter(g => !shownIds.has(g.id)).sort(installedFirst);
+  $("nextNote").textContent = "Closest to 100%: few achievements left, and none too rare" + (D.localSteam ? " · installed games first" : "");
   const max = showAllNext ? next.length : 6;
   $("nextList").replaceChildren(...(next.length
     ? [...next.slice(0, max).map(g => ovRow(g, null)),
       next.length > 6 ? el("div", { className: "ov-more" }, moreButton(next.length, showAllNext, () => { showAllNext = !showAllNext; renderOverview(); }, "games")) : null].filter(Boolean)
     : [el("div", { className: "empty", style: "border:none" }, uiIcon("trophy", "gold"), " Nothing left to do. Every game is 100%!")]));
+
+  renderEasy();
 
   const notes = [];
   if (P.notLoaded) notes.push(`${P.notLoaded} game(s) could not be loaded yet and will be tried again at the next refresh.`);
@@ -670,6 +871,57 @@ function renderOverview() {
   if (P.hidden) notes.push(`${P.hidden} hidden game(s) are not counted (All games → Hidden, to show them again).`);
   $("syncNotice").hidden = !notes.length;
   $("syncNotice").textContent = notes.join(" ");
+}
+
+/** Sorts installed games first (when Steam is on this computer); keeps the order otherwise. */
+const installedFirst = (a, b) => D.localSteam ? (b.installed ? 1 : 0) - (a.installed ? 1 : 0) : 0;
+
+// ---------- Working on: achievements you pinned, from any game ----------
+function renderWorking() {
+  const list = D.pinned || [];
+  $("workBox").hidden = !list.length;
+  if (!list.length) { $("workList").replaceChildren(); return; }
+  $("workNote").textContent = `${list.length} achievement${list.length === 1 ? "" : "s"} you pinned · each one goes away when you get it`;
+  $("workList").replaceChildren(...list.map(a => achLine(a, { game: a.game, note: a.note })));
+}
+
+/** One achievement in an Overview list (Working on, Easy wins, Now playing): icon, name, game,
+ *  description (secret ones behind the spoiler shield), your note, rarity, XP and tools. */
+function achLine(a, { game = "", note = null, pin = true } = {}) {
+  return el("div", { className: "ach-line", tabIndex: 0, role: "button", "aria-label": `${a.name}${game ? ` (${game})` : ""}: open the game`,
+    onclick: () => openGame(a.appid), onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) openGame(a.appid); } },
+    achIcon(a.icon, null, false),
+    el("div", { className: "text" },
+      el("div", { className: "title" }, el("span", { textContent: a.name }), game ? el("span", { className: "muted small game", textContent: game }) : null),
+      achDesc(a, a.appid),
+      noteLine(note)),
+    el("div", { className: "line-tools" },
+      guideBtn(a, game || byId.get(a.appid)?.name || "", true),
+      guideBtn(a, game || byId.get(a.appid)?.name || "", false),
+      pin ? pinBtn(a.appid, a) : null),
+    el("div", { className: "right" }, tierChip(a.percent), el("span", { className: "muted small", textContent: `+${num(a.xp || 0)} XP` })));
+}
+
+// ---------- Easy wins: the achievements most players have, from all your games ----------
+const EASY_SHOWN = 6;
+const easyUi = { all: false, scope: "all" };
+try { easyUi.scope = localStorage.getItem("completionist.easyScope") === "started" ? "started" : "all"; } catch { }
+function renderEasy() {
+  const lists = D.easyWins || { all: [], started: [] };
+  const list = lists[easyUi.scope] || [];
+  $("easyBox").hidden = !lists.all.length;
+  $("easyScope").replaceChildren(...[["all", "All games"], ["started", "Games you started"]].map(([key, label]) =>
+    el("button", { type: "button", className: easyUi.scope === key ? "on" : "", role: "radio", "aria-checked": String(easyUi.scope === key), textContent: label,
+      onclick: () => {
+        easyUi.scope = key; easyUi.all = false;
+        try { localStorage.setItem("completionist.easyScope", key); } catch { }
+        renderEasy();
+      } })));
+  const shown = easyUi.all ? list : list.slice(0, EASY_SHOWN);
+  $("easyList").replaceChildren(...(list.length
+    ? [...shown.map(a => achLine(a, { game: a.game })),
+      list.length > EASY_SHOWN ? el("div", { className: "ov-more" }, moreButton(list.length, easyUi.all, () => { easyUi.all = !easyUi.all; renderEasy(); }, "achievements")) : null].filter(Boolean)
+    : [el("div", { className: "empty", style: "border:none", textContent: "No easy ones left here. Nice!" })]));
 }
 
 /** Why a game is a good next pick, in a few words. */
@@ -686,7 +938,7 @@ function ovRow(g, note) {
   return el("div", { className: "ov-row", onclick: () => openGame(g.id) },
     cover(g, "thumb"),
     el("div", { className: "info" },
-      el("div", { className: "name", textContent: g.name, title: g.name }),
+      el("div", { className: "name", title: g.name }, el("span", { className: "name-text", textContent: g.name }), installedChip(g)),
       el("div", { className: "ov-bar" }, bar(g.pct, barClass(g.pct)), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
       el("div", { className: "meta", textContent: nextReason(g) })),
     el("div", { className: "ov-right" },
@@ -853,6 +1105,7 @@ function renderProgress() {
     card(num(H.thisWeek), "", "achievements this week"),
     card(num(H.thisMonth), "", "achievements this month"),
     card(num(H.thisYear), "", "achievements this year"));
+  renderAverage();
   renderTrophies();
   renderBadges();
   renderRarest();
@@ -873,6 +1126,46 @@ function renderProgress() {
       el("span", { className: "muted small when", textContent: ago(r.time), title: dateStr(r.time) }))),
     H.recent.length > RECENT_SHOWN ? el("div", { className: "recent-more" }, moreButton(H.recent.length, progUi.recentAll, () => { progUi.recentAll = !progUi.recentAll; renderProgress(); }, "achievements")) : null].filter(Boolean)
     : [el("div", { className: "empty", style: "border:none", textContent: "No unlocked achievements yet." })]));
+}
+
+// ---------- Raise your Steam average ----------
+// Steam's "average game completion" is the average % of every game where you have at least one
+// achievement. Finishing a game raises it by (100% − its %) ÷ the number of those games.
+const AVG_SHOWN = 5;
+const avgUi = { all: false, sort: "most" };
+function renderAverage() {
+  const started = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked > 0);
+  const n = started.length;
+  $("avgBox").hidden = !started.some(g => g.unlocked < g.total);
+  if ($("avgBox").hidden) return;
+  const avg = started.reduce((s, g) => s + g.pct, 0) / n;
+  const left = g => g.total - g.unlocked;
+  const list = started.filter(g => g.unlocked < g.total).map(g => ({ g, boost: (1 - g.pct) / n }));
+  // "Pulls it down most" = the biggest raise; "Best value" = the biggest raise per achievement
+  // you still need (with a lot of started games almost every game raises it by about the same).
+  if (avgUi.sort === "most") list.sort((a, b) => b.boost - a.boost || left(a.g) - left(b.g));
+  else list.sort((a, b) => b.boost / left(b.g) - a.boost / left(a.g) || b.boost - a.boost);
+  const top3 = list.slice(0, 3).reduce((s, x) => s + x.boost, 0);
+  const plus = f => `+${(f * 100).toFixed(f < 0.01 ? 2 : 1)}%`;
+  $("avgNote").textContent = `Your average: ${(avg * 100).toFixed(1)}% over ${num(n)} started games · finish the top 3 and it is ${((avg + top3) * 100).toFixed(1)}%`;
+  $("avgSort").replaceChildren(...[["most", "Pulls it down most", "The games that raise your average most when they are 100%"],
+    ["value", "Best value", "The most raise for each achievement you still need"]].map(([key, label, tip]) =>
+    el("button", { type: "button", className: avgUi.sort === key ? "on" : "", role: "radio", "aria-checked": String(avgUi.sort === key), textContent: label, title: tip,
+      onclick: () => { avgUi.sort = key; avgUi.all = false; renderAverage(); } })));
+  const shown = avgUi.all ? list.slice(0, 40) : list.slice(0, AVG_SHOWN);
+  $("avgList").replaceChildren(
+    ...shown.map(({ g, boost }) => el("div", { className: "ov-row", onclick: () => openGame(g.id) },
+      cover(g, "thumb"),
+      el("div", { className: "info" },
+        el("div", { className: "name", title: g.name }, el("span", { className: "name-text", textContent: g.name }), installedChip(g)),
+        el("div", { className: "ov-bar" }, bar(g.pct, barClass(g.pct)), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
+        el("div", { className: "meta", textContent: `${num(left(g))} achievement${left(g) === 1 ? "" : "s"} left${g.left != null ? ` · about ${fmtH(g.left)} to go` : ""}` })),
+      el("div", { className: "ov-right" },
+        el("div", { className: "avg-boost", title: "How much your Steam average goes up when this game is 100%", textContent: plus(boost) }),
+        el("span", { className: "muted small", textContent: "on your average" })))),
+    el("div", { className: "ov-more avg-foot" },
+      el("span", { className: "muted small", textContent: "Steam counts every game where you have an achievement, so starting a new game lowers it until you finish more." }),
+      list.length > AVG_SHOWN ? moreButton(Math.min(40, list.length), avgUi.all, () => { avgUi.all = !avgUi.all; renderAverage(); }, "games") : null));
 }
 
 /** Your level, rank, the XP bar and how XP works. */
@@ -1053,11 +1346,12 @@ const dayTime = h => h === 0 ? "None" : h < 1 ? `${Math.round(h * 60)} min` : `$
 const shortH = h => h < 1 ? `${Math.max(5, Math.round(h * 60 / 5) * 5)} min` : `${Math.round(h * 10) / 10} h`;
 
 /** Unfinished games that have a time, in the order you play them:
- *  "Play first" games, then games you started, then quickest first. */
+ *  "Play first" games, then games you started, then (when Steam is on this computer) games
+ *  that are installed, then quickest first. */
 function planGames() {
   const first = new Set(D.planFirst || []), skip = new Set(D.planSkip || []);
   const list = D.games.filter(g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.left != null && !skip.has(g.id));
-  const rank = g => (first.has(g.id) ? 0 : 2) + (g.unlocked > 0 ? 0 : 1);
+  const rank = g => (first.has(g.id) ? 0 : 4) + (g.unlocked > 0 ? 0 : 2) + (D.localSteam && !g.installed ? 1 : 0);
   return list.sort((a, b) => rank(a) - rank(b) || a.left - b.left);
 }
 
@@ -1124,7 +1418,9 @@ function renderPlan() {
   const doneWeek = list.filter(g => plan.finish.get(g.id) < 7).length;
   const doneMonth = list.filter(g => plan.finish.get(g.id) < 30).length;
   renderPlanTime(time, list, doneWeek, doneMonth);
+  renderTonight(list);
   renderWeek(plan, time, list);
+  renderPlayed(time);
 
   // Your road to 100%: every planned game, "Play first" ones on top, then by the day it reaches 100%.
   const first = new Set(D.planFirst || []);
@@ -1184,6 +1480,129 @@ async function setPlayTime(time) {
   try { await call("set_play_time", time); } catch { }
 }
 
+// ---------- Tonight: what fits in the time you have now ----------
+const TONIGHT_CHOICES = [0.5, 1, 2, 3];
+function tonightHours() {
+  let v = 1;
+  try { v = parseFloat(localStorage.getItem("completionist.tonight") || "1"); } catch { }
+  return TONIGHT_CHOICES.includes(v) ? v : 1;
+}
+/** A game you can finish tonight, or a longer one where tonight gets you furthest. */
+function renderTonight(list) {
+  const h = tonightHours();
+  const finish = list.filter(g => g.left <= h).sort((a, b) => installedFirst(a, b) || b.left - a.left).slice(0, 3);
+  const taken = new Set(finish.map(g => g.id));
+  // How much of the whole game tonight gets you: your time ÷ the time left, times what's left.
+  const progress = list.filter(g => !taken.has(g.id) && g.left > h)
+    .map(g => ({ g, gain: Math.min(1, h / g.left) * (1 - Math.max(0, g.pct)) }))
+    .sort((a, b) => installedFirst(a.g, b.g) || b.gain - a.gain)
+    .slice(0, 3);
+  const item = (g, text) => el("div", { className: "tn-item", tabIndex: 0, role: "button", "aria-label": `${g.name}: open details`,
+    onclick: () => openGame(g.id), onkeydown: e => { if (e.key === "Enter" && e.target === e.currentTarget) openGame(g.id); } },
+    cover(g, "thumb"),
+    el("div", { className: "info" },
+      el("div", { className: "name", title: g.name }, el("span", { className: "name-text", textContent: g.name }), installedChip(g)),
+      el("div", { className: "muted small", textContent: text })),
+    playFab(g, "row-play"));
+  const column = (title, sub, items, empty) => el("div", { className: "tn-col" },
+    el("div", { className: "tn-col-head" }, el("b", { textContent: title }), el("span", { className: "muted small", textContent: sub })),
+    ...(items.length ? items : [el("div", { className: "muted small tn-empty", textContent: empty })]));
+  $("tonight").replaceChildren(
+    el("div", { className: "tn-head" },
+      el("h2", {}, uiIcon("moon"), " Tonight"),
+      el("span", { className: "muted", textContent: "How long can you play now?" }),
+      el("div", { className: "seg", role: "radiogroup", "aria-label": "Time tonight" },
+        ...TONIGHT_CHOICES.map(x => el("button", { type: "button", className: x === h ? "on" : "", role: "radio", "aria-checked": String(x === h),
+          textContent: dayTime(x), onclick: () => { try { localStorage.setItem("completionist.tonight", String(x)); } catch { } renderPlan(); } })))),
+    list.length
+      ? el("div", { className: "tn-cols" },
+        column("Finish tonight", "100% in this time", finish.map(g => item(g, `about ${shortH(g.left)} to go: done tonight`)),
+          `No game is that close yet. Try more time, or see “Good progress”.`),
+        column("Good progress", "gets you furthest", progress.map(({ g, gain }) => item(g, `+${Math.max(1, Math.round(gain * 100))}% tonight · about ${shortH(g.left)} to go`)),
+          "Nothing else to plan."))
+      : el("div", { className: "muted", textContent: "Give your games a time (below) to see what fits tonight." }));
+}
+
+// ---------- Planned vs played: the last 7 days, from what Steam says you played ----------
+const dayKey = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+/** Hours played per day ("YYYY-M-D"), from the play log. A refresh long after the one before
+ *  spreads its minutes over the days in between (the app can't know which day you played). */
+function playedByDay() {
+  const out = new Map();
+  for (const e of D.playLog?.entries || []) {
+    const end = new Date(e.t * 1000);
+    const days = [];
+    if (!e.from || e.t - e.from <= 36 * 3600) days.push(dayKey(end));
+    else for (let d = startOfDay(new Date(e.from * 1000)); d <= end && days.length < 400; d.setDate(d.getDate() + 1)) days.push(dayKey(d));
+    for (const k of days) out.set(k, (out.get(k) || 0) + e.minutes / 60 / days.length);
+  }
+  return out;
+}
+/** Your usual hours on weekdays and weekend days, from up to 4 weeks (needs a full week). */
+function usualTimes(per, since) {
+  const today = startOfDay(new Date());
+  const first = startOfDay(new Date(since * 1000));
+  first.setDate(first.getDate() + 1); // the first day is only partly known
+  const sums = { weekday: [0, 0], weekend: [0, 0] };
+  for (let i = 1; i <= 28; i++) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    if (d < first) break;
+    const k = d.getDay() === 0 || d.getDay() === 6 ? "weekend" : "weekday";
+    sums[k][0] += per.get(dayKey(d)) || 0;
+    sums[k][1]++;
+  }
+  if (sums.weekday[1] < 5 || sums.weekend[1] < 2) return null;
+  const near = (h, choices) => choices.reduce((best, c) => Math.abs(c - h) < Math.abs(best - h) ? c : best, choices[0]);
+  const avg = k => sums[k][0] / sums[k][1];
+  return { weekday: avg("weekday"), weekend: avg("weekend"), days: sums.weekday[1] + sums.weekend[1],
+    pick: { weekday: near(avg("weekday"), WEEKDAY_CHOICES), weekend: near(avg("weekend"), WEEKEND_CHOICES) } };
+}
+function renderPlayed(time) {
+  const since = D.playLog?.since || 0;
+  $("playedBox").hidden = !since;
+  if (!since) return;
+  const per = playedByDay();
+  const today = startOfDay(new Date()), first = startOfDay(new Date(since * 1000));
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    const weekend = d.getDay() === 0 || d.getDay() === 6;
+    days.push({ d, i, planned: weekend ? time.weekend : time.weekday, played: d < first ? null : per.get(dayKey(d)) || 0 });
+  }
+  const top = Math.max(1, ...days.map(x => Math.max(x.planned, x.played || 0)));
+  const known = days.filter(x => x.played != null);
+  const played = known.reduce((s, x) => s + x.played, 0), planned = known.reduce((s, x) => s + x.planned, 0);
+  $("playedNote").textContent = known.length < 7
+    ? `The app keeps track since ${dateStr(since)}: from what Steam says you played`
+    : `From what Steam says you played · ${fmtH(played)} played, ${fmtH(planned)} planned`;
+  const cols = days.map(x => {
+    const name = x.i === 0 ? "Today" : x.d.toLocaleDateString("en-GB", { weekday: "short" });
+    const tip = x.played == null ? `${name}: before the app kept track` : `${name}: played ${shortH(x.played)}, planned ${dayTime(x.planned)}`;
+    return el("div", { className: "pv-day" + (x.played == null ? " unknown" : ""), title: tip },
+      el("div", { className: "pv-bars" },
+        el("div", { className: "pv-bar planned", style: `height:${(x.planned / top) * 100}%` }),
+        el("div", { className: "pv-bar played", style: `height:${((x.played || 0) / top) * 100}%` })),
+      el("b", { className: "pv-val", textContent: x.played == null ? "–" : x.played < 0.05 ? "0 min" : shortH(x.played) }),
+      el("span", { className: "muted small", textContent: name }));
+  });
+  const usual = usualTimes(per, since);
+  let advice;
+  if (!usual) advice = el("p", { className: "muted small pv-advice", textContent: "After a week, the app can suggest hours per day that fit how you really play." });
+  else if (usual.pick.weekday === time.weekday && usual.pick.weekend === time.weekend)
+    advice = el("p", { className: "muted small pv-advice" }, uiIcon("check"), ` Your hours fit how you play (last ${usual.days} days).`);
+  else advice = el("div", { className: "pv-advice pv-suggest" },
+    el("span", {}, `The last ${usual.days} days you played about `, el("b", { textContent: shortH(usual.weekday) }), " on weekdays and ",
+      el("b", { textContent: shortH(usual.weekend) }), " on weekend days."),
+    el("button", { className: "btn small primary", type: "button", textContent: `Use ${dayTime(usual.pick.weekday)} and ${dayTime(usual.pick.weekend)}`,
+      title: "Sets your hours per day at the top of this page", onclick: () => { setPlayTime({ ...usual.pick }); toast("Your plan uses the hours you really play now.", "ok"); } }));
+  $("playedPanel").replaceChildren(
+    el("div", { className: "pv-legend", "aria-hidden": "true" },
+      el("span", { className: "pv-key played" }, "Played"), el("span", { className: "pv-key planned" }, "Planned")),
+    el("div", { className: "pv-days" }, ...cols),
+    advice);
+}
+
 async function setPlanChoice(g, choice) {
   try {
     setData(await call("set_plan_choice", { appid: g.id, choice }));
@@ -1221,7 +1640,8 @@ function planRow(g, day, isFirst) {
   return el("div", { className: "ov-row plan-row" + (isFirst ? " first" : ""), onclick: () => openGame(g.id) },
     cover(g, "thumb"),
     el("div", { className: "info" },
-      el("div", { className: "name", title: g.name }, isFirst ? el("span", { className: "first-tag", textContent: "First" }) : null, g.name),
+      el("div", { className: "name", title: g.name }, isFirst ? el("span", { className: "first-tag", textContent: "First" }) : null,
+        el("span", { className: "name-text", textContent: g.name }), installedChip(g)),
       el("div", { className: "ov-bar" }, bar(g.pct, g.pct >= 0.9 ? "close" : ""), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
       el("div", { className: "meta", textContent: `${left} achievement${left === 1 ? "" : "s"} left · about ${shortH(g.left)} to go${g.lengthFrom === "guess" ? " (a guess)" : ""}` })),
     el("div", { className: "plan-right" },
@@ -1273,6 +1693,7 @@ const GAME_FILTERS = [
   ["close", "Almost done", g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.pct >= 0.75, "75% or more, not 100% yet"],
   ["easy", "Easy to 100%", g => !g.hidden && g.total > 0 && g.unlocked < g.total && g.difficultyLeft != null && g.difficultyLeft <= 4.5, "Unfinished, and what you still need is easy"],
   ["perfect", "100%", g => !g.hidden && g.total > 0 && g.unlocked === g.total],
+  ["installed", "Installed", g => !g.hidden && g.installed, "Installed on this computer (Steam on this PC tells the app)"],
   ["all", "All games", g => !g.hidden],
   ["hidden", "Hidden", g => g.hidden, "Games you hid: left out of all counts"],
 ];
@@ -1280,7 +1701,7 @@ const GAME_FILTERS = [
 const GAME_SORTS = [
   ["minutes", -1, "Most played"], ["lastPlayed", -1, "Recently played"], ["pct", -1, "Completion (high to low)"],
   ["pct", 1, "Completion (low to high)"], ["difficulty", 1, "Easiest first"], ["left", 1, "Least time left"],
-  ["xpLeft", -1, "Most XP to earn"], ["rarestLeft", -1, "Rarest left (most players)"], ["name", 1, "Name (A to Z)"],
+  ["xpLeft", -1, "Most XP to earn"], ["rarestLeft", -1, "Rarest left (most players)"], ["installed", -1, "Installed first"], ["name", 1, "Name (A to Z)"],
 ];
 
 function setGameFilter(key) { gamesUi.filter = key; gamesUi.limit = GRID_STEP; renderGames(); }
@@ -1303,13 +1724,14 @@ function renderGames() {
   $("gameFilter").replaceChildren(...GAME_FILTERS.map(([key, label, fn, title]) => {
     const n = D.games.filter(g => match(g) && fn(g)).length;
     if (key === "hidden" && !n && f !== "hidden") return null;
+    if (key === "installed" && !D.localSteam && f !== "installed") return null;
     return el("button", { type: "button", className: "fchip" + (key === f ? " on" : ""), role: "radio", "aria-checked": String(key === f),
       title: title || "", onclick: () => setGameFilter(key) }, label, el("span", { className: "n", textContent: num(n) }));
   }).filter(Boolean));
 
   // Sort menu (also follows the table headers).
   const sel = $("gameSort");
-  const opts = GAME_SORTS.map(([k, d, label]) => [`${k}:${d}`, label]);
+  const opts = GAME_SORTS.filter(([k]) => k !== "installed" || D.localSteam).map(([k, d, label]) => [`${k}:${d}`, label]);
   const cur = `${sortKey}:${sortDir}`;
   if (!opts.some(([v]) => v === cur)) {
     const base = GAME_SORTS.find(([k]) => k === sortKey);
@@ -1369,6 +1791,9 @@ function gameTile(g) {
   const perfect = g.total > 0 && g.unlocked === g.total;
   const pic = cover(g, "cover");
   if (g.total > 0) pic.append(el("span", { className: "pct-badge", textContent: perfect ? "★ 100%" : pct(g.pct) }));
+  if (g.added && !perfect) pic.append(el("span", { className: "new-badge", title: `Steam added ${g.added.count} achievement${g.added.count === 1 ? "" : "s"} on ${dateStr(g.added.at)}`,
+    textContent: `+${num(g.added.count)} new` }));
+  if (D.localSteam && g.installed) pic.append(el("span", { className: "inst-badge", title: "Installed on this computer" }, uiIcon("hardDrive")));
   pic.append(playFab(g));
   const left = g.total - g.unlocked;
   let meta;
@@ -1402,10 +1827,14 @@ $("search").oninput = () => { gamesUi.limit = GRID_STEP; renderGames(); };
 
 // ---------- Game details ----------
 let openGameId = null;
+let openGameData = null;  // the open game (to draw it again when friends or players load)
 // What is folded open in the game window. Kept while the same game redraws, reset for a new game.
-const gameUi = { allTodo: false, allFriends: false, editTime: false, impossible: false, unlocked: false };
+// `noteFor`: the note being written (null = none, "" = the game, else an achievement's api name).
+const GAME_UI_START = { allTodo: false, allFriends: false, editTime: false, impossible: false, unlocked: false, sets: false, dlc: false, noteFor: null };
+const gameUi = { ...GAME_UI_START };
 const TODO_SHOWN = 8;     // easiest missing achievements shown before "Show all"
 const FRIENDS_SHOWN = 3;  // friends shown before "Show all"
+const FEW_PLAYERS = 100;  // fewer people online than this: online achievements may be hard
 
 async function openGame(id) {
   let g;
@@ -1422,7 +1851,7 @@ function moreButton(total, open, onToggle, what = "") {
 
 /** A folding section with a title row (like "Unlocked (12)"). Remembers if it is open in `gameUi[key]`. */
 function foldSection(key, title, note, rows) {
-  const det = el("details", { className: "fold", open: gameUi[key] },
+  const det = el("details", { className: "fold", open: gameUi[key], "data-fold": key },
     el("summary", {}, el("span", { className: "fold-title", textContent: title }), note ? el("span", { className: "muted small", textContent: note }) : null));
   det.addEventListener("toggle", () => { gameUi[key] = det.open; });
   det.append(...rows);
@@ -1432,12 +1861,14 @@ function foldSection(key, title, note, rows) {
 /** Fills the game details window. `fresh` = a new game was opened (scroll to the top). */
 function renderGame(g, fresh) {
   const keepScroll = fresh ? 0 : $("dlgBody").scrollTop;
-  if (fresh) Object.assign(gameUi, { allTodo: false, allFriends: false, editTime: false, impossible: false, unlocked: false });
+  if (fresh) Object.assign(gameUi, GAME_UI_START);
   openGameId = g.id;
+  openGameData = g;
   $("dlgBanner").style.backgroundImage = `url(${JSON.stringify(gameImg(g))})`;
   const pctNow = g.total ? g.unlocked / g.total : 0;
   const todo = g.locked ? g.locked.filter(a => !a.impossible) : [];
   const impossible = g.locked ? g.locked.filter(a => a.impossible) : [];
+  const dlc = g.dlcList || [];
   if (fresh && g.loaded && !todo.length) gameUi.unlocked = true; // 100%: show what you got
 
   const stat = (label, value) => el("span", {}, label + " ", el("b", { textContent: value }));
@@ -1451,18 +1882,25 @@ function renderGame(g, fresh) {
       stat("Playtime", hours(g.minutes)),
       g.total ? stat("Achievements", `${g.unlocked} / ${g.total}`) : null,
       g.left != null ? stat("Time left", "~" + fmtH(g.left)) : null,
-      stat("Last played", dateStr(g.lastPlayed))),
+      stat("Last played", dateStr(g.lastPlayed)),
+      g.installedSize != null ? stat("Installed", sizeText(g.installedSize)) : null),
     g.total ? bar(pctNow, perfect ? "gold big" : pctNow >= 0.9 ? "close big" : "big") : null,
     perfect ? el("div", { className: "perfect-banner" }, uiIcon("trophy"),
-      g.perfectAt ? `You got every achievement on ${dateStr(g.perfectAt)}. It's in your trophy case.` : "You got every achievement. It's in your trophy case.") : null,
+      (g.perfectAt ? `You got every achievement on ${dateStr(g.perfectAt)}.` : "You got every achievement.")
+      + (g.dlcLocked ? " DLC you don't own doesn't count, like on Steam." : " It's in your trophy case.")) : null,
+    g.added && g.total > g.unlocked ? el("div", { className: "added-banner" }, uiIcon("sparkle"),
+      `Steam added ${num(g.added.count)} achievement${g.added.count === 1 ? "" : "s"} to this game on ${dateStr(g.added.at)}.`) : null,
     el("div", { className: "dlg-tiles" }, difficultyTile(g), timeTile(g)),
+    el("div", { className: "dlg-players", id: "dlgPlayers", hidden: true }),
     gameUi.editTime ? timeEditor(g) : null,
+    gameUi.noteFor === "" ? noteEditor(g, "", g.note) : g.note ? el("div", { className: "game-note" }, noteLine(g.note),
+      el("button", { className: "link small", type: "button", textContent: "Edit", onclick: () => { gameUi.noteFor = ""; renderGame(g, false); } })) : null,
     el("div", { className: "dlg-actions" }, ...gameButtons(g)),
   ];
 
   if (!g.loaded) {
     body.push(el("p", { className: "muted", textContent: "Achievements are not loaded yet. Click Refresh to try again." }));
-  } else if (!g.locked.length && !g.unlockedList.length) {
+  } else if (!g.locked.length && !g.unlockedList.length && !dlc.length) {
     body.push(el("p", { className: "muted", textContent: "This game has no achievements." }));
   } else {
     body.push(el("div", { className: "dlg-friends", id: "dlgFriends", hidden: true }));
@@ -1476,8 +1914,12 @@ function renderGame(g, fresh) {
         renderGame(g, false);
       }, "achievements"));
     } else {
-      body.push(el("p", { className: "done", style: "margin-top:20px", textContent: "★ You have every achievement in this game!" }));
+      body.push(el("p", { className: "done", style: "margin-top:20px", textContent: dlc.length
+        ? "★ You have every achievement of the base game and your DLC!" : "★ You have every achievement in this game!" }));
     }
+    body.push(setsBlock(g));
+    if (dlc.length) body.push(foldSection("dlc", `DLC you don't own (${dlc.length})`, "not counted for 100%, like on Steam",
+      dlc.map(a => achRow(a, g))));
     if (impossible.length) body.push(foldSection("impossible", `Marked impossible (${impossible.length})`, "not counted for 100%",
       impossible.map(a => achRow(a, g))));
     if (g.unlockedList.length) body.push(foldSection("unlocked", `Unlocked (${g.unlockedList.length})`, "newest first",
@@ -1489,6 +1931,99 @@ function renderGame(g, fresh) {
   if (fresh) gameFriends = null;
   if (gameFriends?.appid === g.id) fillGameFriends();
   else if (fresh && g.total) loadGameFriends(g.id);
+  const seen = playersCache.get(g.id);
+  if (seen) fillPlayers(g.id, seen.data);
+  if (fresh || !seen) loadPlayers(g);
+}
+
+/** Steam's Achievement Sets of a game: the base game and each DLC, with your progress, like on
+ *  Steam. A DLC you don't own doesn't count, unless you say you own it (Steam doesn't tell apps
+ *  which DLC you have) or you already have one of its achievements. */
+function setsBlock(g) {
+  const sets = g.sets || [];
+  if (sets.length < 2) return null;
+  const off = sets.filter(s => !s.counts).length;
+  const rows = sets.map(s => {
+    const frac = s.total ? s.unlocked / s.total : 0;
+    let state;
+    if (s.id === 0) state = "Always counts for 100%";
+    else if (!s.dlc) state = "Counts for everyone";
+    else if (s.mine) state = "Counts: you have achievements from it";
+    else if (s.owned) state = "Counts: you said you own this DLC";
+    else state = "Not counted: you don't own this DLC";
+    const button = s.dlc && !s.mine ? el("button", { className: "btn tiny" + (s.owned ? " ghost" : ""), type: "button",
+      textContent: s.owned ? "I don't own it" : "I own it",
+      title: s.owned ? "Leave this DLC out of 100% again" : "You own this DLC: count its achievements for 100%",
+      onclick: () => setDlcOwned(g, s, !s.owned) }) : null;
+    return el("div", { className: "set-row" + (s.counts ? "" : " off") },
+      el("div", { className: "set-name" }, el("b", { textContent: s.name, title: s.name }), el("span", { className: "muted small", textContent: state })),
+      el("div", { className: "set-bar" }, bar(frac, frac >= 1 ? "gold" : ""), el("span", { className: "v", textContent: `${s.unlocked} / ${s.total}` })),
+      button || el("span"));
+  });
+  return foldSection("sets", `Achievement sets (${sets.length})`,
+    off ? `${off} DLC not counted, like on Steam` : "the base game and DLC, like on Steam", rows);
+}
+
+async function setDlcOwned(g, s, owned) {
+  try {
+    const res = await call("set_dlc_owned", { appid: g.id, dlc: s.dlc, owned });
+    setData(res.dashboard);
+    renderGame(res.game, false);
+    toast(owned ? `${s.name} counts for 100% now.` : `${s.name} doesn't count for 100% anymore.`, "ok");
+  } catch { }
+}
+
+/** Write your own note on the game (`apiName` "") or on an achievement. Saved on this computer. */
+function noteEditor(g, apiName, current) {
+  const box = el("textarea", { className: "note-input", maxLength: 500, rows: 2, value: current || "",
+    placeholder: apiName ? "Your note, like “missable in chapter 3” or “needs 2 players”" : "Your note on this game, like “do the speedrun last”",
+    "aria-label": apiName ? "Your note on this achievement" : "Your note on this game" });
+  const close = () => { gameUi.noteFor = null; renderGame(openGameData || g, false); };
+  const save = async text => {
+    try {
+      const res = await call("set_note", { appid: g.id, apiName: apiName || null, text });
+      gameUi.noteFor = null;
+      setData(res.dashboard);
+      renderGame(res.game, false);
+    } catch { }
+  };
+  box.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(box.value); } });
+  setTimeout(() => box.isConnected && box.focus(), 0);
+  return el("div", { className: "note-edit", onclick: e => e.stopPropagation() },
+    box,
+    el("div", { className: "note-edit-row" },
+      el("button", { className: "btn small primary", type: "button", textContent: "Save note", onclick: () => save(box.value) }),
+      current ? el("button", { className: "btn small ghost", type: "button", textContent: "Delete", onclick: () => save("") }) : null,
+      el("button", { className: "link small", type: "button", textContent: "Cancel", onclick: close }),
+      el("span", { className: "muted small", textContent: "Enter saves · only on this computer (and in backups)" })));
+}
+
+// ---------- Players online (multiplayer games) ----------
+const playersCache = new Map(); // appid -> { at, data } (asked again after 5 minutes)
+async function loadPlayers(g) {
+  if (!g.total || g.unlocked >= g.total || !setup.hasKey || !navigator.onLine) return;
+  const seen = playersCache.get(g.id);
+  if (seen && Date.now() - seen.at < 5 * 60_000) return;
+  let data;
+  try { data = await invoke("game_players", { appid: g.id }); } catch { return; }
+  playersCache.set(g.id, { at: Date.now(), data });
+  fillPlayers(g.id, data);
+}
+function fillPlayers(appid, data) {
+  const box = $("dlgPlayers");
+  if (!box || openGameId !== appid || !data || !data.modes) return;
+  const n = data.players, few = n != null && n < FEW_PLAYERS;
+  box.hidden = false;
+  box.classList.toggle("few", few);
+  // (replaceChildren would show a null as the text "null": leave empty parts out.)
+  box.replaceChildren(...[
+    el("div", { className: "players-line" },
+      el("span", { className: "live-dot" + (few ? " few" : "") }),
+      el("b", { textContent: n == null ? "Players online: unknown" : `${num(n)} playing right now` }),
+      el("span", { className: "muted", textContent: data.modes.labels.length ? " · " + data.modes.labels.join(" · ") : "" })),
+    few ? el("div", { className: "players-warn" }, uiIcon("warning"),
+      " Only a few people play this right now. Achievements that need other players may be hard to get: ask friends to join you.") : null,
+  ].filter(Boolean));
 }
 
 /** Play, store page, guides, goal and hide: one row of buttons. Play is the main one. */
@@ -1505,6 +2040,8 @@ function gameButtons(g) {
       ? el("span", { className: "muted small", textContent: "✓ One of your goals" + (goal.reward ? ` (reward: ${goal.reward.name})` : "") })
       : el("button", { className: "btn small", textContent: "★ Make 100% a goal", onclick: () => openGoalDialog({ appid: g.id }) }));
   }
+  if (!g.note && gameUi.noteFor !== "") out.push(el("button", { className: "btn small note-btn", type: "button", title: "Write your own note on this game (saved on this computer)",
+    onclick: () => { gameUi.noteFor = ""; renderGame(g, false); } }, uiIcon("note"), "Note"));
   out.push(el("span", { className: "sep" }));
   out.push(el("button", { className: "btn small ghost hide-btn", textContent: g.hidden ? "Show this game again" : "Hide game",
     title: g.hidden ? "" : "Hidden games are left out of all lists and counts (for example tools, demos or games you'll never play)",
@@ -1526,8 +2063,26 @@ async function loadGameFriends(appid) {
   let res;
   try { res = await invoke("friends_for_game", { appid }); } catch { return; }
   if (openGameId !== appid) return;
+  // Hunt together: which of your missing achievements each friend still misses too.
+  for (const f of res.friends) f.missingSet = Array.isArray(f.missing) ? new Set(f.missing) : null;
   gameFriends = { appid, friends: res.friends };
-  fillGameFriends();
+  // Draw the game again: the achievement rows get the faces of friends who miss them too.
+  if (openGameData?.id === appid && res.friends.some(f => f.missingSet?.size)) renderGame(openGameData, false);
+  else fillGameFriends();
+}
+
+/** Friends (who own the open game) who still miss this achievement too. */
+function alsoMissing(a) {
+  if (!gameFriends || gameFriends.appid !== openGameId || a.unlocked) return [];
+  return gameFriends.friends.filter(f => f.missingSet?.has(a.apiName));
+}
+
+/** The faces of friends who miss an achievement too (Hunt together). */
+function huntFaces(list) {
+  if (!list.length) return null;
+  return el("span", { className: "hunt", title: `Also missing it: ${list.map(f => f.name).join(", ")}. Hunt it together!` },
+    ...list.slice(0, 3).map(f => el("img", { src: f.avatar || "logo.png", alt: "" })),
+    list.length > 3 ? el("span", { className: "hunt-more", textContent: `+${list.length - 3}` }) : null);
 }
 
 /** The friends who played this game most (3), the rest behind "Show all". */
@@ -1536,15 +2091,25 @@ function fillGameFriends() {
   const list = gameFriends.friends;
   if (!box || !list.length) return;
   box.hidden = false;
+  // Hunt together: friends who still miss some of the same achievements as you.
+  const mine = (openGameData?.locked || []).filter(a => !a.impossible).map(a => a.apiName);
+  const together = f => f.missingSet ? mine.filter(name => f.missingSet.has(name)).length : 0;
+  const hunters = list.filter(f => together(f) > 0).length;
   const shown = gameUi.allFriends ? list : list.slice(0, FRIENDS_SHOWN);
-  box.replaceChildren(
+  // (Before 0.5.0-beta.9 a game with 3 friends or fewer showed the text "null" here:
+  // replaceChildren turns a null into text, so empty parts are left out.)
+  box.replaceChildren(...[
     el("div", { className: "ach-head" }, el("h3", { textContent: `Friends who own it (${list.length})` }),
       el("span", { className: "muted small", textContent: "most played first · click to open their profile" })),
+    hunters ? el("div", { className: "hunt-note" }, uiIcon("users"),
+      ` Hunt together: ${hunters === 1 ? "1 friend still misses" : `${hunters} friends still miss`} some of the same achievements as you. Their faces are next to those achievements below: good partners for co-op and multiplayer ones.`) : null,
     el("div", { className: "gf-list" }, ...shown.map(f => {
       const done = f.total ? f.unlocked / f.total : null;
+      const both = together(f);
       return el("div", { className: "gf-row", title: `Open ${f.name}'s profile`, onclick: () => openProfile(f.steamId) },
         el("img", { src: f.avatar || "logo.png", alt: "" }),
-        el("span", { className: "name", textContent: f.name }),
+        el("span", { className: "name" }, el("span", { textContent: f.name }),
+          both ? el("span", { className: "muted small gf-hunt", textContent: ` · also misses ${both} of yours` }) : null),
         el("span", { className: "muted small gf-hours", textContent: hoursText(f.minutes || 0) }),
         done == null ? el("span", { className: "muted small gf-pct", textContent: "private" })
           : el("span", { className: "gf-pct" }, bar(done, done === 1 ? "gold" : "them"), el("b", { textContent: pct(done) })));
@@ -1552,7 +2117,8 @@ function fillGameFriends() {
     list.length > FRIENDS_SHOWN ? moreButton(list.length, gameUi.allFriends, () => {
       gameUi.allFriends = !gameUi.allFriends;
       fillGameFriends();
-    }, "friends") : null);
+    }, "friends") : null,
+  ].filter(Boolean));
 }
 
 /** "Difficulty to 100%" tile in the game window: the badge and one short line why. */
@@ -1633,15 +2199,19 @@ function achRow(a, g) {
     a.unlocked
       ? el("span", { className: "muted small", textContent: dateStr(a.unlockTime) })
       : a.impossible ? null : el("span", { className: "muted small", textContent: `+${num(a.xp || 0)} XP` }));
+  const dlcSet = a.set ? (g.sets || []).find(s => s.id === a.set) : null;
   const title = el("div", { className: "title", textContent: a.name });
+  if (a.pinned && !a.unlocked) title.append(el("span", { className: "tag pin", title: "You pinned this: it is on the Overview under “Working on”" }, uiIcon("pin"), "Working on"));
+  if (dlcSet && dlcSet.dlc) title.append(el("span", { className: "tag dlc", textContent: "DLC", title: dlcSet.name }));
   if (a.maybeImpossible) title.append(el("span", { className: "tag warn", textContent: "maybe impossible",
     title: "Almost nobody has this. It may be broken or no longer available. If so, mark it as impossible." }));
 
-  let tools = null;
+  const noteBtn = el("button", { className: "icon-btn" + (a.note ? " on" : ""), type: "button", title: a.note ? "Edit your note" : "Write a note on this achievement",
+    "aria-label": a.note ? "Edit your note" : "Write a note", onclick: e => { e.stopPropagation(); gameUi.noteFor = a.apiName; renderGame(openGameData || g, false); } }, uiIcon("note"));
+  let tools;
   if (!a.unlocked) {
-    const guide = (video, label, iconName) => el("button", { className: "icon-btn", title: label, "aria-label": label,
-      onclick: () => call("open_achievement_guide", { game: g.name, achievement: a.name, video }).catch(() => { }) }, uiIcon(iconName));
-    const mark = el("button", { className: "btn tiny" + (a.impossible ? "" : " ghost"),
+    const counts = !a.impossible && !(dlcSet && !dlcSet.counts);
+    const mark = dlcSet && !dlcSet.counts ? null : el("button", { className: "btn tiny" + (a.impossible ? "" : " ghost"),
       textContent: a.impossible ? "Count it again" : "Impossible?",
       title: a.impossible ? "" : "Mark as impossible to get (removed, broken, or an old event). It won't count for 100%.",
       onclick: async () => {
@@ -1652,15 +2222,22 @@ function achRow(a, g) {
         } catch { }
       } });
     tools = el("div", { className: "ach-tools" },
-      a.impossible ? null : guide(true, "Find a video guide (YouTube)", "play"),
-      a.impossible ? null : guide(false, "Search a guide on the web", "search"),
+      a.impossible ? null : guideBtn(a, g.name, true),
+      a.impossible ? null : guideBtn(a, g.name, false),
+      counts ? pinBtn(g.id, a) : null,
+      noteBtn,
       mark);
+  } else {
+    tools = el("div", { className: "ach-tools" }, noteBtn);
   }
-  return el("div", { className: "ach" + (a.unlocked ? " got" : "") + (a.impossible ? " impossible" : "") },
+  const writing = gameUi.noteFor === a.apiName;
+  return el("div", { className: "ach" + (a.unlocked ? " got" : "") + (a.impossible ? " impossible" : "") + (writing ? " writing" : "") },
     icon,
     el("div", { className: "text" },
       title,
-      el("div", { className: "desc", textContent: a.description || "Hidden achievement" })),
+      achDesc(a, g.id),
+      writing ? noteEditor(g, a.apiName, a.note) : noteLine(a.note)),
+    huntFaces(alsoMissing(a)),
     tools,
     right);
 }

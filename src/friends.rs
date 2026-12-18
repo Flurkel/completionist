@@ -49,6 +49,10 @@ pub struct Friend {
     /// Their most played games.
     #[serde(default)]
     pub top: Vec<TopGame>,
+    /// Per game: the achievements (api names) they still miss. Only for games whose window you
+    /// opened ("Hunt together"); kept fresh together with `progress`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub missing: BTreeMap<u32, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -136,6 +140,7 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
             let p = &players[i];
             let before = old.remove(&p.steamid);
             let (private, recent_minutes, top, games) = games_from(owned, before.as_ref());
+            let (progress, missing) = before.map(|f| (f.progress, f.missing)).unwrap_or_default();
             friends[i] = Some(Friend {
                 steam_id: p.steamid.clone(),
                 name: p.personaname.clone(),
@@ -144,7 +149,8 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
                 recent_minutes,
                 top,
                 games,
-                progress: before.map(|f| f.progress).unwrap_or_default(),
+                progress,
+                missing,
                 state: p.personastate,
                 playing: p.gameextrainfo.clone().unwrap_or_default(),
                 last_online: p.lastlogoff.unwrap_or(0),
@@ -209,12 +215,32 @@ pub fn update_status(steam: &Steam, my_id: &str) -> Result<FriendsData, String> 
     Ok(data)
 }
 
+/// Does this (friend, game) pair need asking again? Not loaded yet or older than `FRESH_FOR`;
+/// with `with_missing` also when we don't know yet which achievements they miss.
+fn needs_progress(f: &Friend, appid: u32, with_missing: bool, t: u64) -> bool {
+    match f.progress.get(&appid) {
+        None => true,
+        Some(p) => {
+            t.saturating_sub(p.checked_at) > FRESH_FOR
+                || (with_missing && p.unlocked < p.total && !f.missing.contains_key(&appid))
+        }
+    }
+}
+
 /// Loads (if needed) the achievements of these (friend, game) pairs and saves them.
-fn load_progress(steam: &Steam, data: &mut FriendsData, pairs: Vec<(usize, u32)>, on_progress: &mut dyn FnMut(usize, usize)) {
+/// `with_missing`: also remember which achievements they miss (only for one game's window, so
+/// friends.json stays small; lists we already have are kept fresh either way).
+fn load_progress(
+    steam: &Steam,
+    data: &mut FriendsData,
+    pairs: Vec<(usize, u32)>,
+    with_missing: bool,
+    on_progress: &mut dyn FnMut(usize, usize),
+) {
     let t = now();
     let todo: Vec<(usize, u32, String)> = pairs
         .into_iter()
-        .filter(|&(fi, appid)| data.friends[fi].progress.get(&appid).is_none_or(|p| t.saturating_sub(p.checked_at) > FRESH_FOR))
+        .filter(|&(fi, appid)| needs_progress(&data.friends[fi], appid, with_missing, t))
         .map(|(fi, appid)| (fi, appid, data.friends[fi].steam_id.clone()))
         .collect();
     let total = todo.len();
@@ -226,8 +252,17 @@ fn load_progress(steam: &Steam, data: &mut FriendsData, pairs: Vec<(usize, u32)>
         |i, result| {
             let (fi, appid, _) = todo[i];
             if let Ok(PlayerAchievements::List(list)) = result {
+                let friend = &mut data.friends[fi];
                 let unlocked = list.iter().filter(|a| a.achieved == 1).count();
-                data.friends[fi].progress.insert(appid, FriendProgress { unlocked, total: list.len(), checked_at: t });
+                friend.progress.insert(appid, FriendProgress { unlocked, total: list.len(), checked_at: t });
+                if with_missing || friend.missing.contains_key(&appid) {
+                    let names: Vec<String> = list.iter().filter(|a| a.achieved != 1).map(|a| a.apiname.clone()).collect();
+                    if names.is_empty() {
+                        friend.missing.remove(&appid);
+                    } else {
+                        friend.missing.insert(appid, names);
+                    }
+                }
             }
             done += 1;
             on_progress(done, total);
@@ -244,7 +279,7 @@ pub fn for_game(steam: &Steam, my_id: &str, appid: u32) -> Result<Vec<(Friend, O
     }
     let pairs: Vec<(usize, u32)> =
         data.friends.iter().enumerate().filter(|(_, f)| !f.private && f.owns(appid)).map(|(i, _)| (i, appid)).collect();
-    load_progress(steam, &mut data, pairs, &mut |_, _| {});
+    load_progress(steam, &mut data, pairs, true, &mut |_, _| {});
     save(&data)?;
     let mut list: Vec<(Friend, Option<FriendProgress>)> = data
         .friends
@@ -291,7 +326,7 @@ pub fn compare(
         .filter(|g| !g.hidden && g.has_achievements() && data.friends[fi].owns(g.appid))
         .map(|g| g.appid)
         .collect();
-    load_progress(steam, &mut data, shared.iter().map(|&id| (fi, id)).collect(), on_progress);
+    load_progress(steam, &mut data, shared.iter().map(|&id| (fi, id)).collect(), false, on_progress);
     save(&data)?;
     let friend = data.friends.swap_remove(fi);
     let rows = shared
@@ -328,6 +363,7 @@ mod tests {
             last_online: 0,
             recent_minutes: 30,
             top: vec![TopGame { appid: 10, name: "Ten".into(), minutes: 600 }],
+            missing: BTreeMap::new(),
         };
         // No internet or Steam busy: what we had stays.
         let (private, recent, top, games) = games_from(Err("Could not reach Steam.".into()), Some(&before));
@@ -339,5 +375,39 @@ mod tests {
         // Their list loaded: the new list counts.
         let (private, recent, _, games) = games_from(Ok(Vec::new()), Some(&before));
         assert!(!private && recent == 0 && games.is_empty());
+    }
+
+    #[test]
+    fn hunt_together_asks_once_for_what_friends_miss() {
+        let t = 100_000;
+        let mut f = Friend {
+            steam_id: "1".into(),
+            name: "A".into(),
+            avatar: String::new(),
+            private: false,
+            games: vec![(10, 600), (20, 60)],
+            progress: BTreeMap::new(),
+            state: 0,
+            playing: String::new(),
+            last_online: 0,
+            recent_minutes: 0,
+            top: Vec::new(),
+            missing: BTreeMap::new(),
+        };
+        assert!(needs_progress(&f, 10, false, t), "never loaded");
+        f.progress.insert(10, FriendProgress { unlocked: 3, total: 5, checked_at: t - 60 });
+        f.progress.insert(20, FriendProgress { unlocked: 5, total: 5, checked_at: t - 60 });
+        assert!(!needs_progress(&f, 10, false, t), "fresh is enough for Compare");
+        assert!(needs_progress(&f, 10, true, t), "a game window wants to know what they miss");
+        assert!(!needs_progress(&f, 20, true, t), "at 100% they miss nothing");
+        f.missing.insert(10, vec!["X".into(), "Y".into()]);
+        assert!(!needs_progress(&f, 10, true, t));
+        assert!(needs_progress(&f, 10, true, t + FRESH_FOR + 61), "old again after 6 hours");
+        // Old friends.json files load without the new field.
+        let old: Friend = serde_json::from_str(
+            r#"{"steam_id":"1","name":"A","avatar":"","private":false,"games":[[10,600]],"progress":{"10":{"unlocked":1,"total":2,"checked_at":5}}}"#,
+        )
+        .unwrap();
+        assert!(old.missing.is_empty() && old.progress[&10].total == 2);
     }
 }

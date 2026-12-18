@@ -207,6 +207,14 @@
         <div class="ov-hero" id="ovHero"></div>
         <div class="ov-grid">
           <div class="ov-main">
+            <div id="nowPlaying" hidden></div>
+            <div id="workBox" hidden>
+              <div class="section-head">
+                <h2>Working on</h2>
+                <span class="muted" id="workNote"></span>
+              </div>
+              <div class="panel flush" id="workList"></div>
+            </div>
             <div id="continueBox">
               <div class="section-head">
                 <h2>Jump back in</h2>
@@ -216,9 +224,18 @@
             </div>
             <div class="section-head">
               <h2>Play next</h2>
-              <span class="muted">Closest to 100%: few achievements left, and none too rare</span>
+              <span class="muted" id="nextNote">Closest to 100%: few achievements left, and none too rare</span>
             </div>
             <div class="panel flush ov-list" id="nextList"></div>
+            <div id="easyBox">
+              <div class="section-head">
+                <h2>Easy wins</h2>
+                <span class="muted">The achievements most players have, from all your games</span>
+                <span class="spacer"></span>
+                <div class="seg small-seg" id="easyScope" role="radiogroup" aria-label="Which games"></div>
+              </div>
+              <div class="panel flush" id="easyList"></div>
+            </div>
           </div>
           <aside class="ov-side">
             <div class="section-head goals-head">
@@ -244,6 +261,15 @@
           <div class="panel tier-panel" id="tierPanel"></div>
         </div>
         <div class="cards five" id="histCards"></div>
+        <div id="avgBox">
+          <div class="section-head">
+            <h2>Raise your Steam average</h2>
+            <span class="muted" id="avgNote"></span>
+            <span class="spacer"></span>
+            <div class="seg small-seg" id="avgSort" role="radiogroup" aria-label="Order"></div>
+          </div>
+          <div class="panel flush ov-list" id="avgList"></div>
+        </div>
         <div class="section-head">
           <h2>Trophy case</h2>
           <span class="muted" id="trophyNote"></span>
@@ -280,11 +306,19 @@
       <!-- PLAN -->
       <section id="tab-plan" class="tab hidden">
         <div class="panel plan-time" id="planTime"></div>
+        <div class="panel tonight" id="tonight"></div>
         <div class="section-head">
           <h2>Your week</h2>
           <span class="muted" id="weekNote"></span>
         </div>
         <div class="week" id="weekStrip"></div>
+        <div id="playedBox" hidden>
+          <div class="section-head">
+            <h2>Planned vs played</h2>
+            <span class="muted" id="playedNote"></span>
+          </div>
+          <div class="panel played" id="playedPanel"></div>
+        </div>
         <div class="section-head">
           <h2>Your road to 100%</h2>
           <span class="muted">When each game reaches 100% · <b>Play first</b> gives a game half of your time every day, <b>Not now</b> leaves it out</span>

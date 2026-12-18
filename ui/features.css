@@ -895,3 +895,197 @@ details.how-picked li { margin: 4px 0; }
   0% { opacity: 1; transform: translate(0, 0) rotate(0); }
   100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); }
 }
+
+/* ---------- 0.5.0-beta.9: while you play, road to 100%, planning, friends ---------- */
+/* A pulsing dot: "live" (Now playing, players online). Still when Windows asks for less motion. */
+.live-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--good);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 60%, transparent); animation: live 1.8s ease-out infinite;
+}
+.live-dot.few { background: var(--warn); box-shadow: none; animation: none; }
+@keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 55%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+
+/* Now playing card (top of the Overview) */
+#nowPlaying { margin-bottom: 8px; }
+.np-card {
+  position: relative; overflow: hidden; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px;
+  padding: 18px 20px; border-radius: var(--radius-lg); background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--good) 45%, var(--line));
+}
+.np-art {
+  position: absolute; inset: 0; background-size: cover; background-position: center; opacity: .1; filter: blur(18px);
+  transform: scale(1.15); pointer-events: none;
+}
+.np-card > :not(.np-art) { position: relative; }
+.np-cover { width: 230px; height: 107px; border-radius: var(--radius-md); overflow: hidden; background: var(--panel2); align-self: start; }
+.np-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.np-main { min-width: 0; display: grid; gap: 6px; }
+.np-kicker { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--good); }
+.np-title { display: flex; align-items: baseline; gap: 14px; }
+.np-title h2 { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-pct { font: 800 24px/1 var(--display); font-variant-numeric: tabular-nums; }
+.np-pct.gold { color: var(--gold-text); }
+.np-got { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--good); }
+.np-got b { color: var(--text); }
+.np-next { display: grid; margin-top: 2px; }
+.np-sub { margin-bottom: 2px; }
+.np-next .ach-line { padding: 7px 0; margin: 0; border-radius: 0; }
+.np-next .ach-line .desc { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.np-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+@media (max-width: 900px) { .np-card { grid-template-columns: 1fr; } .np-cover { width: 100%; height: auto; aspect-ratio: 460 / 215; } }
+
+/* One achievement in a list (Working on, Easy wins, Now playing) */
+.ach-line {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr) auto auto; gap: 12px; align-items: center;
+  padding: 9px 16px; border-bottom: 1px solid var(--line); cursor: pointer; transition: background .12s;
+}
+.ach-line:last-of-type { border-bottom: none; }
+.ach-line:hover { background: var(--row-hover); }
+.ach-line .text { min-width: 0; }
+.ach-line .title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; min-width: 0; }
+.ach-line .title > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ach-line .title .game { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.ach-line .desc { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ach-line .right { display: grid; justify-items: end; gap: 3px; }
+.line-tools { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+.ach-line:hover .line-tools, .ach-line:focus-within .line-tools { opacity: 1; }
+.icon-btn.on { color: var(--accent-text); }
+.icon-btn.on .ic { fill: color-mix(in srgb, var(--accent) 30%, transparent); }
+.small-seg button { padding: 4px 10px; font-size: 12.5px; }
+:root[data-compact] .ach-line { padding: 5px 12px; }
+
+/* Spoiler shield: a secret achievement's text stays hidden until you click */
+.spoiler {
+  display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; margin: 1px 0; border-radius: 999px;
+  border: 1px dashed var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.spoiler:hover { color: var(--text); border-color: var(--hover-line); }
+.spoiler .ic { width: 13px; height: 13px; }
+
+/* Your own notes */
+.my-note {
+  display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--text);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.my-note .ic { width: 13px; height: 13px; flex: none; margin-top: 3px; color: var(--accent-text); }
+.ach-line .my-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ach-line .my-note span { overflow: hidden; text-overflow: ellipsis; }
+.game-note {
+  display: flex; align-items: flex-start; gap: 10px; margin: 12px 0 0; padding: 10px 14px; border-radius: var(--radius-md);
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.game-note .my-note { flex: 1; margin: 0; }
+.note-edit { display: grid; gap: 8px; margin-top: 8px; }
+.note-input {
+  width: 100%; resize: vertical; min-height: 54px; padding: 8px 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; font-size: 13.5px;
+}
+.note-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.note-edit-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ach.writing { align-items: flex-start; }
+.ach.writing .ach-tools { opacity: 1; }
+
+/* Tags in achievement rows */
+.tag.pin { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-text); background: var(--accent-soft); }
+.tag.pin .ic { width: 11px; height: 11px; }
+.tag.dlc { color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent); }
+
+/* Hunt together: faces of friends who miss an achievement too */
+.hunt { display: inline-flex; align-items: center; flex: none; padding-left: 6px; }
+.hunt img { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--panel); margin-left: -6px; background: var(--panel2); }
+.hunt-more { margin-left: 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.hunt-note {
+  display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--blue) 10%, transparent); font-size: 13px;
+}
+.hunt-note .ic { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--blue); }
+.gf-hunt { font-weight: 500; }
+
+/* Players online (multiplayer games) and "Steam added achievements" */
+.dlg-players { margin: 10px 0 0; padding: 9px 14px; border-radius: var(--radius-md); background: var(--panel2); font-size: 13.5px; }
+.players-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.players-warn { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; color: var(--warn); font-size: 13px; }
+.players-warn .ic { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+.added-banner {
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 9px 14px; border-radius: var(--radius-md);
+  background: var(--accent-soft); color: var(--accent-text); font-weight: 650; font-size: 13.5px;
+}
+.added-banner .ic { width: 18px; height: 18px; flex: none; }
+
+/* Achievement sets (base game + DLC), like on Steam */
+.set-row {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(140px, 1fr) 120px; gap: 14px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.set-row:last-child { border-bottom: none; }
+.set-name { display: grid; min-width: 0; }
+.set-name b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+.set-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.set-bar .bar { margin: 0; }
+.set-bar .v { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 56px; text-align: right; }
+.set-row .btn { justify-self: end; }
+.set-row.off .set-name b, .set-row.off .set-bar { opacity: .55; }
+
+/* Installed games and new achievements on game pictures; the "Installed" chip */
+.chip-soft.inst .ic { width: 11px; height: 11px; }
+.ov-row .name, .tn-item .name { display: flex; align-items: center; min-width: 0; }
+.ov-row .name .name-text, .tn-item .name .name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ov-row .name > .first-tag, .ov-row .name > .chip-soft, .tn-item .name > .chip-soft { flex: none; }
+.new-badge {
+  position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
+  background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+.inst-badge {
+  position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .55); color: #fff;
+}
+.inst-badge .ic { width: 13px; height: 13px; }
+
+/* Tonight (Plan) */
+.tonight { margin-top: 16px; padding: 18px 22px; }
+.tn-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.tn-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.tn-head h2 .ic { color: var(--accent-text); }
+.tn-head .seg { margin-left: auto; }
+.tn-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.tn-col { display: grid; gap: 4px; align-content: start; }
+.tn-col-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.tn-item {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 6px 8px; margin: 0 -8px; border-radius: var(--radius-sm); cursor: pointer;
+}
+.tn-item:hover { background: var(--row-hover); }
+.tn-item .thumb { width: 92px; height: 34px; }
+.tn-item .name { font-weight: 650; }
+.tn-item .row-play {
+  width: 28px; height: 28px; border-radius: 50%; border: none; display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); opacity: 0; transition: opacity .15s;
+}
+.tn-item .row-play .ic { width: 12px; height: 12px; fill: currentColor; margin-left: 2px; }
+.tn-item:hover .row-play, .tn-item .row-play:focus-visible { opacity: 1; }
+.tn-empty { padding: 6px 0; }
+@media (max-width: 1000px) { .tn-cols { grid-template-columns: 1fr; } }
+
+/* Planned vs played (Plan): two bars per day, played filled, planned as an outline */
+.played { padding: 16px 20px; }
+.pv-legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+.pv-key { display: inline-flex; align-items: center; gap: 6px; }
+.pv-key::before { content: ""; width: 12px; height: 12px; border-radius: 3px; }
+.pv-key.played::before { background: var(--accent); }
+.pv-key.planned::before { border: 2px solid var(--muted); box-sizing: border-box; }
+.pv-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.pv-day { display: grid; justify-items: center; gap: 4px; }
+.pv-bars { display: flex; align-items: flex-end; justify-content: center; gap: 4px; height: 96px; width: 100%; }
+.pv-bar { width: min(22px, 40%); min-height: 2px; border-radius: 4px 4px 0 0; }
+.pv-bar.planned { border: 2px solid var(--muted); border-bottom: none; box-sizing: border-box; opacity: .7; }
+.pv-bar.played { background: var(--accent); }
+.pv-day.unknown .pv-bars { opacity: .35; }
+.pv-val { font: 700 13px var(--display); font-variant-numeric: tabular-nums; }
+.pv-advice { margin: 14px 0 0; display: flex; align-items: center; gap: 6px; }
+.pv-suggest { flex-wrap: wrap; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; }
+
+/* Raise your Steam average (Progress) */
+.avg-boost { font: 800 18px/1 var(--display); color: var(--good); font-variant-numeric: tabular-nums; }
+.avg-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 10px; }
+.avg-foot .more-btn { margin: 0 0 0 auto; }

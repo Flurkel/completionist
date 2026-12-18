@@ -168,11 +168,13 @@
     ["My games or achievements don't load",
       "Open your Steam privacy settings and set “My profile” and “Game details” to Public. Games you marked as private on Steam are left out. Then press Refresh. If a game still looks wrong, use Refresh ▾ → Reload all games."],
     ["Where is my data?",
-      "Only on this computer, in the app's folder (your Steam key in Windows' Credential Manager). Sign out removes your account, games and friends from it. To remove everything, uninstall the app and delete that folder. Settings → Your data → Save a backup keeps your goals and game times safe."],
+      "Only on this computer, in the app's folder (your Steam key in Windows' Credential Manager). Sign out removes your account, games and friends from it. To remove everything, uninstall the app and delete that folder. Settings → Your data → Save a backup keeps your goals, game times and notes safe."],
     ["How long does a game take to 100%?",
       "Steam doesn't know. If friends got 100% in a game, the app uses their playtime. Otherwise it guesses from your own playtime and the achievements you have (at least 10 minutes per achievement left). Your own time always wins: in a game's window, “Time to 100%” → Change, or pick 5 to 100 hours in the Plan. “Look up on HowLongToBeat” opens that website to help you guess."],
     ["Does the app refresh by itself?",
-      "Yes: every 30 minutes while it is open, and right after you stop playing a game. Change it in Settings → App → Refresh by itself. Without internet you see your saved data and a small “Offline” note."],
+      "Yes: every 30 minutes while it is open, every 2 minutes for the game you are playing, and right after you stop playing. Change it in Settings → App → Refresh by itself. Without internet you see your saved data and a small “Offline” note."],
+    ["Why is a game 100% when I don't have the DLC achievements?",
+      "Like on your Steam profile, achievements of DLC you don't own don't count. Steam doesn't tell apps which DLC you own: a DLC counts as soon as you have one of its achievements, or when you click “I own it” under Achievement sets in the game's window."],
   ];
   function moreHelp() {
     return el("div", { className: "panel help-more" },

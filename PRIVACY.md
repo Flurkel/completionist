@@ -21,22 +21,26 @@ In the folder `%APPDATA%\com.flurkel.completionist`:
 
 - Your SteamID and your own Steam API key (the key in Windows' Credential Manager, locked to your Windows user).
 - Your games, playtime and achievements, your friends' public game data, and profiles you looked at.
-- Game times you typed in, hidden games, goals, your look settings, and your notes on test versions (only if you use
-  beta versions).
+- Game times you typed in, hidden games, goals, your notes on games and achievements, pinned achievements, the DLC
+  you said you own, and your look settings.
+- How long you played on which day (from your playtime on Steam, the last 400 days), for the Plan.
+- Your thumbs and notes on test versions (only if you use beta versions).
 - A small error log (the newest error messages, without keys or SteamIDs), so you can add it to a bug report.
 
-"Save a backup" (Settings) writes a file with your goals, game times and choices (no key) to your Documents folder.
-It only goes somewhere else if you move it yourself.
+"Save a backup" (Settings) writes a file with your goals, game times, notes and choices (no key) to your Documents
+folder. It only goes somewhere else if you move it yourself.
 
-"Sign out" removes your account, key, games, friends and profiles from this computer. To remove everything,
-uninstall the app and delete that folder.
+"Sign out" removes your account, key, games, play history, friends and profiles from this computer. To remove
+everything, uninstall the app and delete that folder.
 
 ## Steam
 
 The app reads your Steam data with the Steam Web API, using your own key: your games, playtime, achievements,
 friends list and public profile. Your computer asks Steam directly; nothing goes through anyone else.
-To refresh right after you play, the app asks Steam every few minutes which game you are in (only yours; you can turn
-this off in Settings).
+To show what you are playing, the app reads from Steam on this computer which game runs and which games are installed.
+That stays on your computer. Without Steam on this computer, the app asks Steam every 2 minutes which game you are in
+(only yours). While you play, it loads that game's achievements again every 2 minutes (you can turn this off in
+Settings). For multiplayer games, it asks Steam how many people play them right now.
 Pictures, store information and achievement lists (names, icons, how rare they are) also come straight from Steam.
 [Steam's own privacy policy](https://store.steampowered.com/privacy_agreement/) applies to Steam.
 

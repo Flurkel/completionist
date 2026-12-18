@@ -149,9 +149,10 @@ fn run(command: Command) -> Result<(), String> {
                 own: store::load_lengths()?,
                 friends: friends::hundred_percent_hours(&friends::load().unwrap_or_default(), &library.steam_id),
             };
+            let (choices, local) = (store::load_choices()?, dashboard::Local::read());
             let value = match game {
-                Some(appid) => dashboard::game_detail(&library, &times, appid).ok_or("No such game")?,
-                None => dashboard::build(&library, &times, &store::load_choices()?, store::load_settings()?.play_time, sync::now()),
+                Some(appid) => dashboard::game_detail(&library, &times, &choices, &local, appid, sync::now()).ok_or("No such game")?,
+                None => dashboard::build(&library, &times, &choices, store::load_settings()?.play_time, &local, sync::now()),
             };
             println!("{value}");
         }

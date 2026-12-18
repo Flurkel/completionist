@@ -3,9 +3,34 @@
 use crate::history::{self, goal_progress};
 use crate::level::{self, Tier};
 use crate::stats;
-use crate::store::{Achievement, Choices, Game, GoalKind, Lengths, Library, PlayTime};
+use crate::store::{self, Achievement, Choices, Game, GoalKind, Lengths, Library, PlayLog, PlayTime, note_key};
+use crate::win;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// What the window shows besides the library: Steam on this computer and the play log.
+#[derive(Default)]
+pub struct Local {
+    /// Steam is installed on this computer (only then "installed" means something).
+    pub steam_here: bool,
+    /// The games installed on this computer: app id → size on disk (bytes).
+    pub installed: BTreeMap<u32, u64>,
+    pub play_log: PlayLog,
+}
+
+impl Local {
+    /// Reads Steam's files on this computer (no internet) and the play log.
+    pub fn read() -> Local {
+        Local { steam_here: win::steam_here(), installed: win::installed_games(), play_log: store::load_play_log() }
+    }
+}
+
+/// "New achievements" stays on a game this long after the app noticed them.
+const ADDED_SHOWN_FOR: u64 = 30 * 86_400;
+/// The play log the window gets (the Plan looks back 4 weeks).
+const PLAY_LOG_SHOWN: u64 = 35 * 86_400;
+/// "Easy wins" per list (all games / games you started).
+const EASY_WINS: usize = 40;
 
 /// Where a game's time to 100% comes from, best first: the time you typed in yourself, the
 /// time friends who got 100% played, or a guess from your own playtime (stats::guess_hours).
@@ -42,7 +67,7 @@ impl Times {
 pub const MAYBE_IMPOSSIBLE_BELOW: f64 = 0.05;
 
 /// `play_time`: the hours per day the user has (the Plan tab makes the week plan from it).
-pub fn build(library: &Library, times: &Times, choices: &Choices, play_time: PlayTime, now: u64) -> Value {
+pub fn build(library: &Library, times: &Times, choices: &Choices, play_time: PlayTime, local: &Local, now: u64) -> Value {
     let p = stats::progress(library);
     let known: BTreeSet<u32> = library.games.iter().filter(|g| times.for_game(g).is_some()).map(|g| g.appid).collect();
     let no_length = stats::without_length(library, |id| known.contains(&id));
@@ -50,7 +75,39 @@ pub fn build(library: &Library, times: &Times, choices: &Choices, play_time: Pla
     let h = history::history(library, now, 40);
     let lv = level::summary(library, 8);
 
-    let games: Vec<Value> = library.games.iter().map(|g| game_row(g, times)).collect();
+    let games: Vec<Value> = library.games.iter().map(|g| game_row(g, times, local, now)).collect();
+    // Achievements you pinned ("Working on"), until you get them.
+    let pinned: Vec<Value> = choices
+        .pinned
+        .iter()
+        .filter_map(|key| {
+            let (appid, api) = key.split_once('/')?;
+            let g = library.games.iter().find(|g| g.appid.to_string() == appid && !g.hidden)?;
+            let a = g.achievement_list().iter().find(|a| a.api_name == api && !a.unlocked)?;
+            let mut v = achievement_json(a);
+            v["appid"] = json!(g.appid);
+            v["game"] = json!(g.name);
+            v["img"] = json!(g.image);
+            v["note"] = json!(choices.notes.get(key));
+            v["pinned"] = json!(true);
+            Some(v)
+        })
+        .collect();
+    // The easiest achievements you still need ("Easy wins"): over all games, and only in games
+    // you started.
+    let easy = |started_only: bool| -> Vec<Value> {
+        stats::easy_wins(library, started_only, EASY_WINS)
+            .into_iter()
+            .map(|(g, a)| {
+                let mut v = achievement_json(a);
+                v["appid"] = json!(g.appid);
+                v["game"] = json!(g.name);
+                v["pinned"] = json!(choices.pinned.contains(&note_key(g.appid, Some(&a.api_name))));
+                v
+            })
+            .collect()
+    };
+    let log_from = now.saturating_sub(PLAY_LOG_SHOWN);
     let goals: Vec<Value> = choices
         .goals
         .iter()
@@ -145,10 +202,22 @@ pub fn build(library: &Library, times: &Times, choices: &Choices, play_time: Pla
         "next": next,
         "noLength": no_length.iter().map(|g| g.appid).collect::<Vec<_>>(),
         "games": games,
+        "pinned": pinned,
+        "easyWins": { "all": easy(false), "started": easy(true) },
+        // Steam is on this computer: the app sees installed games and the game you play.
+        "localSteam": local.steam_here,
+        // What you played per refresh (the Plan's "planned vs played"). Days before `since`
+        // are unknown.
+        "playLog": {
+            "since": local.play_log.since,
+            "entries": local.play_log.entries.iter().filter(|e| e.t >= log_from).map(|e| json!({
+                "t": e.t, "from": e.from, "appid": e.appid, "minutes": e.minutes,
+            })).collect::<Vec<_>>(),
+        },
     })
 }
 
-fn game_row(g: &Game, times: &Times) -> Value {
+fn game_row(g: &Game, times: &Times, local: &Local, now: u64) -> Value {
     let est = times.for_game(g);
     json!({
         "id": g.appid,
@@ -158,9 +227,14 @@ fn game_row(g: &Game, times: &Times) -> Value {
         "lastPlayed": g.last_played,
         "loaded": g.achievements.is_some(),
         "hidden": g.hidden,
+        "installed": local.installed.contains_key(&g.appid),
         "unlocked": g.unlocked(),
         "total": g.total(),
-        "impossible": g.achievement_list().iter().filter(|a| !a.counts()).count(),
+        "impossible": g.achievement_list().iter().filter(|a| !a.counts() && !a.dlc_locked).count(),
+        // Achievements of DLC you don't own (not counted, like on Steam).
+        "dlcLocked": g.achievement_list().iter().filter(|a| !a.counts() && a.dlc_locked).count(),
+        // Steam added achievements to this game lately (updates, DLC).
+        "added": g.added.filter(|a| now.saturating_sub(a.at) <= ADDED_SHOWN_FOR).map(|a| json!({ "count": a.count, "at": a.at })),
         "rarestLeft": g.rarest_left(),
         // 1 (very easy) to 10 (very hard) to get 100%; and the same for what you still need.
         "difficulty": stats::difficulty(g),
@@ -194,28 +268,110 @@ fn achievement_json(a: &Achievement) -> Value {
         // Probably impossible: (almost) nobody has it. The user decides.
         "maybeImpossible": !a.unlocked && !a.impossible
             && a.global_percent.is_some_and(|p| p < MAYBE_IMPOSSIBLE_BELOW),
+        // Steam keeps it secret until you get it: the window can hide the description.
+        "hidden": a.hidden,
+        "set": a.set,
     })
 }
 
-/// Everything about one game, including the achievement list.
-pub fn game_detail(library: &Library, times: &Times, appid: u32) -> Option<Value> {
+/// Everything about one game, including the achievement list, your notes and pins.
+pub fn game_detail(library: &Library, times: &Times, choices: &Choices, local: &Local, appid: u32, now: u64) -> Option<Value> {
     let g = library.games.iter().find(|g| g.appid == appid)?;
 
-    // Still to do: most common (= probably easiest) first; impossible ones last.
-    let mut locked: Vec<&Achievement> = g.achievement_list().iter().filter(|a| !a.unlocked).collect();
+    // Still to do: most common (= probably easiest) first; impossible ones last. Achievements
+    // of DLC you don't own are a list of their own.
+    let mut locked: Vec<&Achievement> = g.achievement_list().iter().filter(|a| !a.unlocked && !a.dlc_locked).collect();
     locked.sort_by(|a, b| {
         a.impossible
             .cmp(&b.impossible)
             .then(b.global_percent.unwrap_or(-1.0).total_cmp(&a.global_percent.unwrap_or(-1.0)))
     });
+    let mut dlc: Vec<&Achievement> = g.achievement_list().iter().filter(|a| !a.unlocked && a.dlc_locked).collect();
+    dlc.sort_by(|a, b| a.set.cmp(&b.set).then(b.global_percent.unwrap_or(-1.0).total_cmp(&a.global_percent.unwrap_or(-1.0))));
     let mut unlocked: Vec<&Achievement> = g.achievement_list().iter().filter(|a| a.unlocked).collect();
     unlocked.sort_by_key(|a| std::cmp::Reverse(a.unlock_time));
 
-    let mut row = game_row(g, times);
+    let pinned: BTreeSet<&str> = choices.pinned.iter().map(String::as_str).collect();
+    let with_mine = |a: &Achievement| {
+        let key = note_key(appid, Some(&a.api_name));
+        let mut v = achievement_json(a);
+        v["pinned"] = json!(pinned.contains(key.as_str()));
+        v["note"] = json!(choices.notes.get(&key));
+        v
+    };
+
+    let mut row = game_row(g, times, local, now);
     // Suggestions for the time editor, whatever the time now comes from.
     row["friendsHours"] = json!(times.friends.get(&appid).map(|&(h, n)| json!({ "hours": h, "count": n })));
     row["guessHours"] = json!(stats::guess_hours(g).map(|(h, _)| h));
-    row["locked"] = locked.into_iter().map(achievement_json).collect();
-    row["unlockedList"] = unlocked.into_iter().map(achievement_json).collect();
+    row["locked"] = locked.into_iter().map(with_mine).collect();
+    row["dlcList"] = dlc.into_iter().map(with_mine).collect();
+    row["unlockedList"] = unlocked.into_iter().map(with_mine).collect();
+    row["sets"] = sets_json(g, choices);
+    row["note"] = json!(choices.notes.get(&note_key(appid, None)));
+    row["pinCount"] = json!(choices.pinned.iter().filter(|k| store::pin_open(library, k)).count());
+    row["installedSize"] = json!(local.installed.get(&appid));
+    row["localSteam"] = json!(local.steam_here);
     Some(row)
+}
+
+/// "PowerWash Simulator – Shrek Special Pack" → "Shrek Special Pack": in the game's own window
+/// the game's name is not needed.
+fn short_set_name(game: &str, set: &str) -> String {
+    let n = game.len();
+    if n > 0 && set.len() > n && set.is_char_boundary(n) && set[..n].eq_ignore_ascii_case(game) {
+        let rest = set[n..].trim_start_matches([' ', '-', '–', '—', ':', '|']).trim();
+        if !rest.is_empty() {
+            return rest.to_string();
+        }
+    }
+    set.to_string()
+}
+
+/// The game's Achievement Sets with your progress in each (empty for games without sets).
+/// The base game comes first (id 0). `counts` = part of 100%; `owned` = you ticked "I own it";
+/// `mine` = you have an achievement of it (so it counts anyway).
+fn sets_json(g: &Game, choices: &Choices) -> Value {
+    if g.sets.is_empty() {
+        return json!([]);
+    }
+    let base = store::AchievementSet { id: 0, name: "Base game".into(), dlc: 0 };
+    let list: Vec<Value> = std::iter::once(&base)
+        .chain(&g.sets)
+        .map(|s| {
+            let all: Vec<&Achievement> = g.achievement_list().iter().filter(|a| a.set == s.id).collect();
+            let unlocked = all.iter().filter(|a| a.unlocked).count();
+            let counted = all.iter().filter(|a| a.counts()).count();
+            json!({
+                "id": s.id,
+                "name": short_set_name(&g.name, &s.name),
+                "dlc": s.dlc,
+                "unlocked": unlocked,
+                "total": all.len(),
+                "counted": counted,
+                "counts": all.iter().all(|a| !a.dlc_locked),
+                "owned": s.dlc != 0 && choices.dlc_owned.contains(&s.dlc),
+                "mine": unlocked > 0,
+            })
+        })
+        .filter(|s| s["total"].as_u64().unwrap_or(0) > 0)
+        .collect();
+    json!(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_set_name;
+
+    #[test]
+    fn set_names_without_the_game_name() {
+        assert_eq!(short_set_name("PowerWash Simulator", "PowerWash Simulator – Shrek Special Pack"), "Shrek Special Pack");
+        assert_eq!(short_set_name("Portal 2", "Portal 2: Peer Review"), "Peer Review");
+        assert_eq!(short_set_name("DREDGE", "Dredge - The Pale Reach"), "The Pale Reach");
+        // Nothing to cut, or nothing left after cutting: the name stays.
+        assert_eq!(short_set_name("Brotato", "Abyssal Terrors"), "Abyssal Terrors");
+        assert_eq!(short_set_name("Brotato", "Brotato"), "Brotato");
+        assert_eq!(short_set_name("Café", "Café – Extra"), "Extra");
+        assert_eq!(short_set_name("", "Pack"), "Pack");
+    }
 }

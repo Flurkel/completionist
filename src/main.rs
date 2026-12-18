@@ -16,7 +16,7 @@ use steam_tracker::steam::{Steam, looks_like_profile};
 use steam_tracker::release::{self, Feedback, Role};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library, Settings};
 use steam_tracker::sync::{self, SyncEvent};
-use steam_tracker::dashboard::Times;
+use steam_tracker::dashboard::{Local, Times};
 use steam_tracker::{dashboard, friends, openid, profile, suggest, together, win};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
@@ -105,6 +105,12 @@ fn main() {
             open_issue,
             clipboard_key,
             now_playing,
+            running_game,
+            sync_game,
+            game_players,
+            set_dlc_owned,
+            set_note,
+            set_pin,
             log_error,
             error_log,
             save_backup,
@@ -367,14 +373,125 @@ async fn clipboard_key() -> Result<String, String> {
     .await
 }
 
-/// The game you are playing right now ("" = none): the window refreshes when you stop.
+/// The game you are playing right now, asked from Steam: { name, appid } (name "" = none). The
+/// window refreshes when you stop. Only used when Steam is not on this computer.
 #[tauri::command]
-async fn now_playing() -> Result<String, String> {
+async fn now_playing() -> Result<Value, String> {
     background(|| {
         let settings = store::load_settings()?;
         let steam = steam_for(&settings)?;
         let steam_id = my_steam_id(&settings)?;
-        steam.now_playing(&steam_id)
+        let (name, appid) = steam.now_playing(&steam_id)?;
+        Ok(json!({ "name": name, "appid": appid }))
+    })
+    .await
+}
+
+/// The game Steam runs right now on this computer, read from Windows (no internet, so the
+/// window can ask often). `steam` = Steam is installed here; when it isn't, the window asks
+/// Steam with `now_playing` instead.
+#[tauri::command]
+fn running_game() -> Value {
+    json!({ "steam": win::steam_here(), "appid": win::running_game() })
+}
+
+/// Loads the achievements of the game you are playing again (every few minutes while you
+/// play; 1 or 2 Steam requests). Returns { changed, dashboard, game }, or null when a refresh
+/// is already running.
+#[tauri::command]
+async fn sync_game(appid: u32) -> Result<Value, String> {
+    if SYNCING.swap(true, Ordering::SeqCst) {
+        return Ok(Value::Null);
+    }
+    let result = background(move || {
+        let (steam, mut library) = steam_and_library()?;
+        if !sync::refresh_game(&steam, &mut library, appid)? {
+            return Ok(json!({ "changed": false }));
+        }
+        Ok(json!({ "changed": true, "dashboard": current_dashboard()?, "game": game_json(appid)? }))
+    })
+    .await;
+    SYNCING.store(false, Ordering::SeqCst);
+    result
+}
+
+/// For the game window of a multiplayer game: how it can be played together (store details,
+/// cached) and how many people play it right now. { modes: null } for single-player games.
+#[tauri::command]
+async fn game_players(appid: u32) -> Result<Value, String> {
+    background(move || {
+        let (steam, library) = steam_and_library()?;
+        let country = if library.country.is_empty() { "US" } else { library.country.as_str() };
+        let Some(modes) = together::modes_of(&steam, appid, country) else {
+            return Ok(json!({ "modes": null, "players": null }));
+        };
+        Ok(json!({ "modes": modes, "players": steam.current_players(appid)? }))
+    })
+    .await
+}
+
+/// "I own this DLC": its Achievement Set counts for 100% (Steam doesn't tell apps which DLC you
+/// own; a set you have an achievement of counts anyway). Returns { dashboard, game }.
+#[tauri::command]
+async fn set_dlc_owned(appid: u32, dlc: u32, owned: bool) -> Result<Value, String> {
+    background(move || {
+        if dlc == 0 {
+            return Err("This set needs no DLC.".into());
+        }
+        let mut choices = store::load_choices()?;
+        if owned {
+            choices.dlc_owned.insert(dlc);
+        } else {
+            choices.dlc_owned.remove(&dlc);
+        }
+        store::save_choices(&choices)?;
+        Ok(json!({ "dashboard": current_dashboard()?, "game": game_json(appid)? }))
+    })
+    .await
+}
+
+/// Your own note on a game (`api_name` empty) or on one achievement. An empty text removes
+/// it. Saved in choices.json on this computer (and in backups). Returns { dashboard, game }.
+#[tauri::command]
+async fn set_note(appid: u32, api_name: Option<String>, text: String) -> Result<Value, String> {
+    background(move || {
+        let text = text.trim();
+        if text.chars().count() > store::NOTE_MAX {
+            return Err(format!("A note can be at most {} letters.", store::NOTE_MAX));
+        }
+        let key = store::note_key(appid, api_name.as_deref());
+        let mut choices = store::load_choices()?;
+        if text.is_empty() {
+            choices.notes.remove(&key);
+        } else {
+            choices.notes.insert(key, text.to_string());
+        }
+        store::save_choices(&choices)?;
+        Ok(json!({ "dashboard": current_dashboard()?, "game": game_json(appid)? }))
+    })
+    .await
+}
+
+/// Pins an achievement to "Working on" (Overview), or unpins it. Pins of achievements you got
+/// are dropped here. Returns { dashboard, game }.
+#[tauri::command]
+async fn set_pin(appid: u32, api_name: String, pinned: bool) -> Result<Value, String> {
+    background(move || {
+        let library = store::require_library()?;
+        let key = store::note_key(appid, Some(&api_name));
+        let mut choices = store::load_choices()?;
+        choices.pinned.retain(|k| *k != key && store::pin_open(&library, k));
+        if pinned {
+            if !store::pin_open(&library, &key) {
+                return Err("You already have this achievement.".into());
+            }
+            if choices.pinned.len() >= store::PIN_MAX {
+                return Err(format!("You can pin {} achievements at most. Unpin one first.", store::PIN_MAX));
+            }
+            choices.pinned.push(key);
+        }
+        store::save_choices(&choices)?;
+        Ok(json!({ "dashboard": current_dashboard()?, "game": game_json(appid)? }))
     })
     .await
 }
@@ -500,7 +617,8 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
         let choices = store::load_choices()?;
         let mut library = summary.library;
         store::apply_choices(&mut library, &choices);
-        let mut data = dashboard::build(&library, &times_for(&library)?, &choices, settings.play_time, sync::now());
+        let local = Local::read();
+        let mut data = dashboard::build(&library, &times_for(&library)?, &choices, settings.play_time, &local, sync::now());
         data["syncInfo"] = json!({
             "privateLeftOut": summary.private_left_out,
             "failed": summary.failed,
@@ -524,7 +642,8 @@ fn current_dashboard() -> Result<Option<Value>, String> {
     let settings = store::load_settings()?;
     let choices = store::load_choices()?;
     let Some(library) = store::load_library()? else { return Ok(None) };
-    Ok(Some(dashboard::build(&library, &times_for(&library)?, &choices, settings.play_time, sync::now())))
+    let local = Local::read();
+    Ok(Some(dashboard::build(&library, &times_for(&library)?, &choices, settings.play_time, &local, sync::now())))
 }
 
 #[tauri::command]
@@ -539,7 +658,8 @@ async fn get_game(appid: u32) -> Result<Value, String> {
 
 fn game_json(appid: u32) -> Result<Value, String> {
     let library = store::require_library()?;
-    dashboard::game_detail(&library, &times_for(&library)?, appid).ok_or_else(|| "Game not found.".into())
+    let (times, choices) = (times_for(&library)?, store::load_choices()?);
+    dashboard::game_detail(&library, &times, &choices, &Local::read(), appid, sync::now()).ok_or_else(|| "Game not found.".into())
 }
 
 /// Saves how many hours a game takes to 100% (0 = remove). Returns the new dashboard.
@@ -866,6 +986,13 @@ async fn friends_for_game(appid: u32) -> Result<Value, String> {
                     "minutes": f.minutes_in(appid),
                     "unlocked": p.map(|p| p.unlocked),
                     "total": p.map(|p| p.total),
+                    // The achievements they still miss ("Hunt together"); [] at 100%, null =
+                    // unknown.
+                    "missing": match p {
+                        Some(p) if p.unlocked >= p.total => Some(&[][..]),
+                        Some(_) => f.missing.get(&appid).map(Vec::as_slice),
+                        None => None,
+                    },
                 })
             })
             .collect();
@@ -1072,6 +1199,7 @@ async fn sign_out() -> Result<(), String> {
     background(|| {
         store::delete_settings()?;
         store::delete_library()?;
+        store::delete_play_log()?;
         friends::delete()?;
         profile::delete_all()?;
         store::remove_data("suggestions.json")

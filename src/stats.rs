@@ -1,6 +1,6 @@
 //! Calculations: overall progress, what to play next, and the weekday/weekend plan.
 
-use crate::store::{Game, Lengths, Library};
+use crate::store::{Achievement, Game, Lengths, Library};
 
 pub struct Progress {
     pub total_games: usize,
@@ -201,6 +201,18 @@ pub fn guess_hours(game: &Game) -> Option<(f64, f64)> {
     Some((round(played + left).max(0.5), round(left).max(0.5)))
 }
 
+/// The easiest achievements you still need (the ones most players have first), over all games
+/// you didn't hide. `started_only`: only in games where you have at least one achievement.
+/// Only achievements that count and that Steam has a % for.
+pub fn easy_wins(library: &Library, started_only: bool, count: usize) -> Vec<(&Game, &Achievement)> {
+    let mut list: Vec<(&Game, &Achievement, f64)> = visible(library)
+        .filter(|g| !started_only || g.unlocked() > 0)
+        .flat_map(|g| g.counted().filter(|a| !a.unlocked).filter_map(move |a| a.global_percent.map(|p| (g, a, p))))
+        .collect();
+    list.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.name.cmp(&b.0.name)));
+    list.into_iter().take(count).map(|(g, a, _)| (g, a)).collect()
+}
+
 /// Unfinished games without a time to 100% (`known` says which have one): started games first
 /// (they are the ones you can plan soonest), then the best candidates to finish.
 pub fn without_length(library: &Library, known: impl Fn(u32) -> bool) -> Vec<&Game> {
@@ -263,7 +275,10 @@ mod tests {
                         global_percent: Some(p),
                         icon: String::new(),
                         icon_gray: String::new(),
+                        hidden: false,
+                        set: 0,
                         impossible: false,
+                        dlc_locked: false,
                     })
                     .collect(),
             ),
@@ -271,6 +286,10 @@ mod tests {
             image: String::new(),
             rarity_loaded: true,
             schema_loaded: true,
+            sets: Vec::new(),
+            info_version: crate::store::INFO_VERSION,
+            checked_at: 0,
+            added: None,
             hidden: false,
         }
     }
@@ -358,6 +377,33 @@ mod tests {
         // Too little to go on: under an hour, or nothing done yet.
         assert_eq!(guess_hours(&with_time(30, &[(50.0, true), (50.0, true), (50.0, false)])), None);
         assert_eq!(guess_hours(&with_time(600, &[(50.0, false), (50.0, false)])), None);
+    }
+
+    #[test]
+    fn easy_wins_most_players_first() {
+        let with_id = |appid, name: &str, percents: &[(f64, bool)]| Game { appid, name: name.into(), ..game(percents) };
+        let mut hidden_game = with_id(4, "Hidden", &[(99.0, false)]);
+        hidden_game.hidden = true;
+        let mut impossible = with_id(5, "Broken", &[(98.0, false), (10.0, true)]);
+        impossible.achievements.as_mut().unwrap()[0].impossible = true;
+        let library = Library {
+            steam_id: String::new(),
+            synced_at: 0,
+            persona: String::new(),
+            avatar: String::new(),
+            country: String::new(),
+            games: vec![
+                with_id(1, "Started", &[(80.0, true), (60.0, false), (5.0, false)]),
+                with_id(2, "New", &[(90.0, false), (70.0, false)]),
+                with_id(3, "Done", &[(50.0, true)]),
+                hidden_game,
+                impossible,
+            ],
+        };
+        let all: Vec<(u32, f64)> = easy_wins(&library, false, 10).iter().map(|(g, a)| (g.appid, a.global_percent.unwrap())).collect();
+        assert_eq!(all, vec![(2, 90.0), (2, 70.0), (1, 60.0), (1, 5.0)]);
+        let started: Vec<u32> = easy_wins(&library, true, 1).iter().map(|(g, _)| g.appid).collect();
+        assert_eq!(started, vec![1]);
     }
 
     #[test]
