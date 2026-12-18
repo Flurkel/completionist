@@ -419,7 +419,6 @@ dialog.goal-dlg { width: min(580px, 92vw); }
 .tile-link { align-self: flex-start; margin-top: 2px; }
 .xp-tile .tile-big { color: var(--accent-text); }
 .time-edit { margin: 8px 0 0; padding: 4px 14px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); }
-.time-edit .len-box { background: none; padding: 8px 0 0; margin: 0; }
 .time-edit .dlg-actions { margin: 10px 0 0; }
 .btn.play-btn .ic { fill: currentColor; width: 14px; height: 14px; }
 
@@ -804,14 +803,6 @@ details.how-picked li { margin: 4px 0; }
   .pg-row .pg-you, .pg-row .pg-date { display: none; }
 }
 
-/* ---------- Game lengths from the server (game window + Plan) ---------- */
-.len-box {
-  display: grid; gap: 4px; margin: 10px 0 4px; padding: 12px 14px;
-  border-radius: 10px; background: var(--panel2); font-size: 13.5px;
-}
-.len-box .len-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
-.len-box .len-head .ic { color: var(--accent-text); }
-.item .hours small.len-src { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
 
 /* ---------- Plan tab ---------- */
 .plan-time { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; padding: 22px 26px; }

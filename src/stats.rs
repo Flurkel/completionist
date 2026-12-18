@@ -301,7 +301,7 @@ mod tests {
             ],
         };
         let mut lengths = Lengths::new();
-        lengths.insert(3, crate::store::LengthEntry { name: "x".into(), hours: 5.0, ..Default::default() });
+        lengths.insert(3, crate::store::LengthEntry { name: "x".into(), hours: 5.0 });
         let ids: Vec<u32> = without_length(&library, &lengths).iter().map(|g| g.appid).collect();
         assert_eq!(ids, vec![2, 1]);
     }

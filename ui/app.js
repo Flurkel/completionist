@@ -62,7 +62,7 @@ const ICONS = {
   x: ["M18 6 6 18", "m6 6 12 12"],
   external: ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"],
   trendingUp: ["M22 7 13.5 15.5 8.5 10.5 2 17", "M16 7h6v6"],
-  // Help & feedback, admin panel (0.5.0-beta.4)
+  // Help & feedback
   messageSquare: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
   bell: ["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"],
   bug: ["m8 2 1.88 1.88", "M14.12 3.88 16 2", "M9 7.13v-1a3.003 3.003 0 1 1 6 0v1", "M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6", "M12 20v-9", "M6.53 9C4.6 8.8 3 7.1 3 5", "M6 13H2", "M3 21c0-2.1 1.7-3.9 3.8-4", "M20.97 5c0 2.1-1.6 3.8-3.5 4", "M22 13h-4", "M17.2 17c2.1.1 3.8 1.9 3.8 4"],
@@ -191,13 +191,8 @@ function toast(msg, kind = "") {
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, kind === "error" ? 9000 : 3500);
-  // server.js: remembered for bug reports ("the last error you saw"), crashes are reported.
-  if (kind === "error" && window.Server) window.Server.noteShown(msg);
-}
-
-/** Parts of the app the team can turn off from the server (server.js). Unknown: on. */
-function feature(key) {
-  return !window.Server || window.Server.feature(key);
+  // help.js: remembered for bug reports ("the last error you saw"). Never sent by itself.
+  if (kind === "error" && window.Help) window.Help.noteError(msg);
 }
 
 /** Calls Rust. Shows errors as a message at the bottom of the window. */
@@ -263,9 +258,8 @@ function renderSetup() {
   $("step2").classList.toggle("complete", setup.hasKey);
   $("step2-todo").hidden = setup.hasKey;
   $("step2-done").hidden = !setup.hasKey;
-  $("step2-done").textContent = setup.server && !setup.ownKey
-    ? "✓ Not needed: the Completionist server reads Steam for you"
-    : "✓ Key saved";
+  // Used the app before (games loaded) but no key: versions with a server didn't need one.
+  $("keyNeeded").hidden = !(setup.hasLibrary && !setup.hasKey);
 
   const ready = setup.hasProfile && setup.hasKey;
   $("step3").classList.toggle("locked", !ready);
@@ -276,11 +270,10 @@ $("btnSignIn").onclick = async () => {
   $("btnSignIn").disabled = true;
   $("signInWait").hidden = false;
   try {
-    const r = await call("sign_in");
+    await call("sign_in");
     setup.hasProfile = true;
-    if (r && r.server) { setup.server = true; setup.hasKey = true; }
     renderSetup();
-    toast(r && r.server ? "Signed in! No API key needed." : "Steam account connected!", "ok");
+    toast("Steam account connected!", "ok");
   } catch { /* message already shown */ }
   $("btnSignIn").disabled = !setup.termsAccepted;
   $("signInWait").hidden = true;
@@ -316,7 +309,6 @@ $("btnSaveKey").onclick = async () => {
   try {
     const persona = await call("save_key", { key: $("apiKey").value });
     setup.hasKey = true;
-    setup.ownKey = true;
     renderSetup();
     toast(`Hi ${persona}! Your key works.`, "ok");
   } catch { }
@@ -356,11 +348,9 @@ async function runSync(full, first) {
     setData(d);
     show("main");
     if (first) loadSaved();
-    refreshLengths(first);
     celebrate(first ? null : before, first);
   } catch (e) {
     toast(String(e), "error");
-    if (window.Server) window.Server.report("sync", String(e));
     if (first) { renderSetup(); show("setup"); }
   } finally {
     syncing = false;
@@ -368,16 +358,6 @@ async function runSync(full, first) {
     $("refreshSplit").classList.remove("busy");
     $("refreshLabel").textContent = "Refresh";
     updateSyncInfo();
-  }
-}
-/** Game lengths from the server (all players + IGDB). Quiet: the app works without them. */
-async function refreshLengths(force) {
-  if (!feature("lengths")) return; // turned off by the team (server switch)
-  try {
-    const d = await invoke("refresh_lengths", { force });
-    if (d) setData(d);
-  } catch (e) {
-    if (force) toast(String(e), "error");
   }
 }
 
@@ -395,7 +375,7 @@ function snapshot() {
 }
 
 function celebrate(before, first = false) {
-  if (!D || !feature("celebrate")) return;
+  if (!D) return;
   const L = D.level || { level: 0, xp: 0 }, P = D.progress, rank = rankOf(Math.max(1, L.level));
   if (first) {
     showCelebration({ kicker: [uiIcon("sparkle"), " Welcome"], title: `You're level ${L.level} · ${rank.name}`,
@@ -478,7 +458,7 @@ function setData(d) {
   renderGames();
   updateSyncInfo();
   if (window.Look) window.Look.onData(D); // settings.js: "most played game" background
-  document.dispatchEvent(new Event("app-data")); // beta.js: admin panel, what's new
+  document.dispatchEvent(new Event("app-data")); // beta.js: what's new, updates
 }
 const games = ids => ids.map(id => byId.get(id)).filter(Boolean);
 
@@ -1099,9 +1079,7 @@ function renderPlan() {
   // Games nobody has a time for: they can't be planned until someone adds one.
   const noLength = games(D.noLength);
   $("noLengthBox").hidden = !noLength.length;
-  $("noLengthNote").textContent = setup.server
-    ? "No time from you, other players or IGDB yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours. Other players only see the middle of everyone's times, never your name."
-    : "No time yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours.";
+  $("noLengthNote").textContent = "No time yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours.";
   const nl = planUi.noLengthAll ? noLength : noLength.slice(0, NO_LENGTH_SHOWN);
   $("noLengthList").replaceChildren(...nl.map(lengthRow),
     ...(noLength.length > NO_LENGTH_SHOWN ? [el("div", { className: "ov-more" }, moreButton(noLength.length, planUi.noLengthAll, () => { planUi.noLengthAll = !planUi.noLengthAll; renderPlan(); }, "games"))] : []));
@@ -1171,45 +1149,18 @@ function renderWeek(plan, time, list) {
 /** One game in "Your road to 100%": progress, time left and when it's done. */
 function planRow(g, day, isFirst) {
   const left = g.total - g.unlocked;
-  const src = g.lengthSource === "igdb" ? "time from IGDB" : g.lengthSource === "players" ? `time from ${g.lengthCount} player${g.lengthCount === 1 ? "" : "s"}` : "your own time";
   const stop = fn => e => { e.stopPropagation(); fn(); };
   return el("div", { className: "ov-row plan-row" + (isFirst ? " first" : ""), onclick: () => openGame(g.id) },
     cover(g, "thumb"),
     el("div", { className: "info" },
       el("div", { className: "name", title: g.name }, isFirst ? el("span", { className: "first-tag", textContent: "First" }) : null, g.name),
       el("div", { className: "ov-bar" }, bar(g.pct, g.pct >= 0.9 ? "close" : ""), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
-      el("div", { className: "meta", textContent: `${left} achievement${left === 1 ? "" : "s"} left · about ${shortH(g.left)} to go (${src})` })),
+      el("div", { className: "meta", textContent: `${left} achievement${left === 1 ? "" : "s"} left · about ${shortH(g.left)} to go` })),
     el("div", { className: "plan-right" },
       el("div", { className: "plan-when" }, el("span", { className: "muted small", textContent: "Reaches 100%" }), el("b", { textContent: finishText(day) })),
       el("div", { className: "plan-actions" },
         el("button", { className: "btn small", textContent: isFirst ? "Normal order" : "Play first", onclick: stop(() => setPlanChoice(g, isFirst ? "" : "first")) }),
         el("button", { className: "btn small ghost", textContent: "Not now", onclick: stop(() => setPlanChoice(g, "skip")) }))));
-}
-
-/** The "How long to 100%" box in the game window: you, other players and IGDB. */
-function lengthBox(g) {
-  const t = g.times || {};
-  if (!t.server) return null; // without the server only your own time exists (field below)
-  const h = m => m ? fmtH(Math.round(m / 6) / 10) : null;
-  const rows = [];
-  const p = t.players;
-  if (p && p.full) rows.push(el("div", {}, el("b", { textContent: h(p.full) }),
-    ` to 100%: the middle of ${p.fullCount} player${p.fullCount === 1 ? "" : "s"}`));
-  const i = t.igdb;
-  if (i && (i.main || i.extras || i.full)) {
-    const parts = [];
-    if (i.main) parts.push(`story ${h(i.main)}`);
-    if (i.extras) parts.push(`story + extras ${h(i.extras)}`);
-    if (i.full) parts.push(`100% ${h(i.full)}`);
-    rows.push(el("div", {}, "IGDB.com: ", parts.join(" · "), i.votes ? el("span", { className: "muted", textContent: ` (${i.votes} votes)` }) : null));
-  }
-  if (!rows.length) rows.push(el("div", { className: "muted", textContent: "Nobody filled in a time for this game yet. Got 100%? Share your time below." }));
-  const used = g.length != null
-    ? el("div", { className: "muted small", textContent: t.mine != null ? "Your plan uses your own time." : `Your plan uses ${fmtH(g.length)} (${g.lengthSource === "igdb" ? "IGDB" : "players"}). Fill in your own time to change it.` })
-    : null;
-  return el("div", { className: "len-box" },
-    el("div", { className: "len-head" }, uiIcon("clock"), el("b", { textContent: "How long to 100%" })),
-    ...rows, used);
 }
 
 /** A game without a time: type the hours to 100% and press Enter or Save. */
@@ -1546,15 +1497,10 @@ function difficultyTile(g) {
     why ? el("div", { className: "tile-why", textContent: why.trim() }) : null);
 }
 
-/** "Time to 100%" tile: the hours your plan uses and where they come from. "Change" opens the editor. */
+/** "Time to 100%" tile: the hours your plan uses (your own time: Steam doesn't know how long
+ *  games take). "Change" opens the editor. */
 function timeTile(g) {
-  const t = g.times || {};
-  let source = "Nobody has a time for this game yet";
-  if (g.length != null) {
-    source = t.mine != null || !g.lengthSource ? "your own time"
-      : g.lengthSource === "igdb" ? "from IGDB.com"
-      : `middle of ${g.lengthCount} player${g.lengthCount === 1 ? "" : "s"}`;
-  }
+  const source = g.length != null ? "your own time" : "Steam doesn't know: add your guess";
   return el("div", { className: "tile time-tile" },
     el("div", { className: "tile-label" }, uiIcon("clock"), " Time to 100%"),
     el("div", { className: "tile-big", textContent: g.length != null ? fmtH(g.length) : "Unknown" }),
@@ -1564,9 +1510,9 @@ function timeTile(g) {
       onclick: () => { gameUi.editTime = !gameUi.editTime; renderGame(g, false); } }));
 }
 
-/** Opened from the time tile: other players' and IGDB times, and your own hours. */
+/** Opened from the time tile: your own hours to 100%. */
 function timeEditor(g) {
-  const own = g.times ? g.times.mine : g.length;
+  const own = g.length;
   const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: own ?? "" });
   const saveLength = async () => {
     const h = parseFloat(input.value || "0");
@@ -1581,11 +1527,11 @@ function timeEditor(g) {
   input.addEventListener("keydown", e => { if (e.key === "Enter") saveLength(); });
   setTimeout(() => input.isConnected && input.focus(), 0);
   return el("div", { className: "time-edit" },
-    lengthBox(g),
     el("div", { className: "dlg-actions" },
-      el("span", { className: "muted", textContent: g.times && g.times.server ? "Your hours to 100%:" : "Hours to 100%:" }), input,
+      el("span", { className: "muted", textContent: "Hours to 100%:" }), input,
       el("button", { className: "btn small primary", textContent: "Save", onclick: saveLength }),
-      el("button", { className: "link", textContent: "Look up on HowLongToBeat", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) })));
+      el("button", { className: "link", textContent: "Look up on HowLongToBeat", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) })),
+    el("p", { className: "muted small", textContent: "A good guess is fine: your Plan uses it to show when you reach 100%. 0 removes it." }));
 }
 
 function achRow(a, g) {
@@ -2089,7 +2035,7 @@ const profileView = { sort: "hours", filter: "all", q: "", all: false };
 const currentTab = () => document.querySelector(".tabs button.active")?.dataset.tab;
 const goTab = name => document.querySelector(`.tabs [data-tab="${name}"]`)?.click();
 
-// Pages without a tab button: a profile, Help & feedback (help.js), the admin panel (admin.js).
+// Pages without a tab button: a profile, Help & feedback (help.js).
 let pageFrom = "overview"; // the last tab you were on ("Back" without history; bug reports say it)
 function showPage(id) {
   hideHover();
@@ -2539,8 +2485,7 @@ const NAV_MAX = 50;
 /** Where you are now. */
 function currentView() {
   if (!$("tab-profile").classList.contains("hidden")) return { kind: "profile", id: profileId };
-  if (!$("tab-help").classList.contains("hidden")) return { kind: "help", tab: window.Help?.sub() };
-  if (!$("tab-admin").classList.contains("hidden")) return { kind: "admin", tab: window.Admin?.sub() };
+  if (!$("tab-help").classList.contains("hidden")) return { kind: "help" };
   const tab = currentTab() || "overview";
   if (tab === "friends" && !$("compareView").hidden) return { kind: "compare", id: compareId };
   return { kind: "tab", tab, together: tab === "friends" && togetherOn };
@@ -2595,8 +2540,7 @@ function showView(v) {
   $("profileBtn").classList.remove("open");
   closeSearchDrop(false);
   if (v.kind === "profile") return openProfile(v.id);
-  if (v.kind === "help") return window.Help.open(v.tab);
-  if (v.kind === "admin") return window.Admin.open(v.tab);
+  if (v.kind === "help") return window.Help.open();
   const f = v.kind === "compare" ? friendById(v.id) : null;
   if (f) {
     goTab("friends");
@@ -2654,7 +2598,7 @@ $("btnLegal").onclick = () => window.Legal.open("privacy");
 $("btnSignOut").onclick = () => signOutApp(true);
 
 /** Signs out and goes back to the setup screen. `ask`: confirm first.
- *  Also used by legal.js (after "No thanks" or after deleting your server data). */
+ *  Also used by legal.js (after "No thanks"). */
 async function signOutApp(ask) {
   if (ask && !confirm("Sign out? This removes your account, key and downloaded games from this computer.")) return;
   try {

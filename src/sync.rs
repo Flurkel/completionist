@@ -2,7 +2,7 @@
 //! Only games you played since the last sync are loaded again (unless `full` is true),
 //! so the second sync is much faster than the first.
 
-use crate::pool::run_in_parts;
+use crate::pool::run_parallel;
 use crate::steam::{GameAchievement, PRIVATE_HELP, PlayerAchievements, SchemaAchievement, Steam};
 use crate::store::{self, Achievement, Game, Library};
 use std::collections::{HashMap, HashSet};
@@ -130,11 +130,8 @@ pub fn run(
     let mut done = 0;
     let mut loaded = 0;
 
-    // Through the server, the achievements are asked 25 games per server request.
-    run_in_parts(
+    run_parallel(
         &jobs,
-        steam.part_size(),
-        |part| steam.prefetch_player_achievements(&part.iter().map(|j| (steam_id.as_str(), j.appid)).collect::<Vec<_>>()),
         |job| fetch_game(steam, &steam_id, job.appid, job.known_icons.as_ref()),
         |i, outcome| {
             done += 1;
@@ -207,7 +204,7 @@ fn fetch_game(
 
     // Names, descriptions (also of hidden achievements), icons and rarity (how many players
     // have each achievement: used for the difficulty and "easiest first") come from Steam's
-    // public list: one request per game, no key, never through the server.
+    // public list: one request per game.
     let (info, rarity_loaded, schema_loaded) = match steam.game_achievements(appid) {
         Ok(list) if !list.is_empty() => (list, true, true),
         // No public list for this game (rare): the older two requests. If they fail,
@@ -251,8 +248,8 @@ fn fetch_game(
 }
 
 /// For a game without Steam's public achievement list: rarity from the global percentages
-/// (no key needed) and, when we have no icons yet, the game's "schema" (needs a key: through
-/// the server without your own). Answers (info, rarity loaded, schema loaded).
+/// and, when we have no icons yet, the game's "schema". Answers (info, rarity loaded,
+/// schema loaded).
 fn older_info(steam: &Steam, appid: u32, have_icons: bool) -> (HashMap<String, GameAchievement>, bool, bool) {
     let mut info: HashMap<String, GameAchievement> = HashMap::new();
     let rarity_loaded = match steam.global_percentages(appid) {

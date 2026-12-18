@@ -335,32 +335,42 @@ pub struct Settings {
     /// SteamID64 (from "Sign in with Steam") or a profile link / custom name.
     #[serde(default)]
     pub profile: String,
+    /// Your own Steam API key: the app needs it to read your games (secret: never shown).
     #[serde(default)]
     pub api_key: String,
-    /// Sign-in token for the Completionist server (from "Sign in with Steam").
-    /// With it, no own API key is needed. Secret, like the key.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub server_token: String,
     /// How much time the user has to play (Plan tab).
     #[serde(default)]
     pub play_time: PlayTime,
-    /// Which versions to update to: "stable" (everyone) or "beta" (testers only).
+    /// Which versions to update to: "" (normal versions) or "beta" (test versions too).
+    /// Anyone can choose beta in Settings → App.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub channel: String,
     /// Which version of the terms + privacy text this user accepted (empty = none yet).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub terms_accepted: String,
-    /// The role the Completionist server gave this account last time ("player", "tester",
-    /// "admin", "creator"), so beta updates also work offline. The server checks it again
-    /// for everything that matters.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub server_role: String,
 }
 
 impl Settings {
     pub fn wants_beta(&self) -> bool {
         self.channel == "beta"
     }
+}
+
+/// The version of the terms + privacy text (ui/legal.js). Raise it when they change a lot:
+/// then everyone is asked to accept again. "3" = the app has no server anymore (0.5.0-beta.6).
+pub const TERMS_VERSION: &str = "3";
+
+/// Versions 0.4.0 to 0.5.0-beta.5 could use a Completionist server. This app has none: forget
+/// what is left of it on this computer (the server sign-in in settings.json, the shared game
+/// times and the old tester list). Safe to run at every start.
+pub fn forget_old_server_data() -> Result<(), String> {
+    let raw = fs::read_to_string(data_file("settings.json")).unwrap_or_default();
+    if raw.contains("\"server_token\"") || raw.contains("\"server_role\"") {
+        // Settings has no such fields anymore, so loading and saving drops them.
+        save_settings(&load_settings()?)?;
+    }
+    remove_file("community_lengths.json")?;
+    remove_file("testers_cache.json")
 }
 
 /// Hours per day the user has to play, on a weekday and on a weekend day (Plan tab).
@@ -395,23 +405,13 @@ pub fn delete_settings() -> Result<(), String> {
     remove_file("settings.json")
 }
 
+/// How long a game takes to 100%, as the player typed it in.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct LengthEntry {
     /// Only here to make the file easy to read; the app id is the real key.
     pub name: String,
     /// Hours to get 100% of the achievements.
     pub hours: f64,
-    /// Where it comes from: "" = you typed it, "players" = median of all players,
-    /// "igdb" = IGDB.com. Only yours are saved in game_lengths.json.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub source: String,
-    /// How many players / IGDB votes the number comes from.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub count: u32,
-}
-
-fn is_zero(n: &u32) -> bool {
-    *n == 0
 }
 
 /// Game lengths, by Steam app id.
@@ -425,23 +425,37 @@ pub fn save_lengths(lengths: &Lengths) -> Result<(), String> {
     write_json("game_lengths.json", lengths)
 }
 
-/// Game lengths from the server (all players + IGDB), saved so they work offline too.
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct CommunityLengths {
-    /// Unix seconds of the last update from the server.
-    #[serde(default)]
-    pub fetched_at: u64,
-    #[serde(default)]
-    pub games: BTreeMap<u32, crate::server::GameTimes>,
-    /// Your own times you removed while the server could not be reached.
-    #[serde(default)]
-    pub pending_remove: Vec<u32>,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub fn load_community_lengths() -> Result<CommunityLengths, String> {
-    Ok(read_json("community_lengths.json")?.unwrap_or_default())
-}
+    #[test]
+    fn terms_start_unaccepted() {
+        // settings.json from before the terms existed: not accepted yet, so the app asks once.
+        let s: Settings = serde_json::from_str(r#"{"profile":"76561198000000000","api_key":"","weekday_max":8.0}"#).unwrap();
+        assert_ne!(s.terms_accepted, TERMS_VERSION);
+        assert!(!serde_json::to_string(&s).unwrap().contains("terms_accepted"));
+        let s = Settings { terms_accepted: TERMS_VERSION.into(), ..s };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.terms_accepted, TERMS_VERSION);
+    }
 
-pub fn save_community_lengths(c: &CommunityLengths) -> Result<(), String> {
-    write_json("community_lengths.json", c)
+    #[test]
+    fn old_server_sign_in_is_dropped() {
+        // settings.json from a version with the server: the sign-in and role are not kept.
+        let s: Settings = serde_json::from_str(
+            r#"{"profile":"76561198000000000","api_key":"","server_token":"eyJa.b.c","server_role":"tester","channel":"beta","terms_accepted":"2"}"#,
+        )
+        .unwrap();
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("server_token") && !text.contains("eyJ") && !text.contains("server_role"));
+        assert!(s.wants_beta());
+        assert_ne!(s.terms_accepted, TERMS_VERSION, "the new privacy text is shown once");
+    }
+
+    #[test]
+    fn old_length_fields_are_ignored() {
+        let l: Lengths = serde_json::from_str(r#"{"10":{"name":"A","hours":4.5,"source":"igdb","count":7}}"#).unwrap();
+        assert_eq!(l[&10], LengthEntry { name: "A".into(), hours: 4.5 });
+    }
 }

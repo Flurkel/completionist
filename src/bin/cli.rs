@@ -89,10 +89,6 @@ enum Command {
     /// Load someone's profile (link, name or SteamID) and print it as JSON (for testing)
     #[command(hide = true)]
     ProfileJson { who: String },
-    /// Tests the Completionist server: Steam sign-in in the browser, then Steam data and game
-    /// lengths through the server. Prints results only, never the sign-in token.
-    #[command(hide = true)]
-    ServerTest,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -186,88 +182,7 @@ fn run(command: Command) -> Result<(), String> {
             v["stats"] = serde_json::to_value(profile::stats(&p)).map_err(|e| e.to_string())?;
             println!("{v}");
         }
-        Command::ServerTest => server_test()?,
     }
-    Ok(())
-}
-
-/// The whole server path, like the app uses it, with a real Steam sign-in.
-fn server_test() -> Result<(), String> {
-    use steam_tracker::{openid, server};
-    let base = server::base().ok_or("This build has no server address.")?;
-    println!("Server: {base}");
-    println!("1. Opening the Steam sign-in page in your browser. Click \"Sign In\" there (5 minutes max).");
-    let mut token = None;
-    let steam_id = openid::sign_in(
-        |url| {
-            std::process::Command::new("rundll32")
-                .args(["url.dll,FileProtocolHandler", url])
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("Could not open the browser: {e}"))
-        },
-        |answer| match server::login(&answer.params) {
-            Ok(session) => {
-                token = Some(session.token);
-                Ok(session.steam_id)
-            }
-            Err(server::LoginError::Refused(m)) => Err(format!("server refused the sign-in: {m}")),
-            Err(server::LoginError::Unreachable(m)) => Err(format!("server not reachable: {m}")),
-        },
-    )?;
-    let token = token.ok_or("no token")?;
-    println!("   OK: the server checked the sign-in with Steam. Account {steam_id}, token received (not shown).");
-
-    let steam = steam::Steam::via_server(base, token.clone())?;
-    let (name, _) = steam.player_summary(&steam_id)?;
-    println!("2. Steam through the server: name = {name}");
-    let mut games = steam.owned_games(&steam_id)?;
-    println!("   OK: {} games in the library.", games.len());
-    games.sort_by_key(|g| std::cmp::Reverse(g.playtime_forever));
-    if let Some(g) = games.iter().find(|g| g.has_community_visible_stats && g.playtime_forever > 0) {
-        match steam.player_achievements(&steam_id, g.appid)? {
-            steam::PlayerAchievements::List(list) => {
-                let done = list.iter().filter(|a| a.achieved == 1).count();
-                println!("   OK: achievements of {}: {done} of {} unlocked.", g.name, list.len());
-            }
-            steam::PlayerAchievements::NoAchievements => println!("   OK: {} has no achievements.", g.name),
-            steam::PlayerAchievements::Private => println!("   {} is private.", g.name),
-        }
-    }
-
-    // Batches: 30 games' achievements in 2 server requests instead of 30.
-    let played: Vec<u32> =
-        games.iter().filter(|g| g.has_community_visible_stats && g.playtime_forever > 0).take(30).map(|g| g.appid).collect();
-    let pairs: Vec<(&str, u32)> = played.iter().map(|&a| (steam_id.as_str(), a)).collect();
-    steam.prefetch_player_achievements(&pairs);
-    let ahead = steam.asked_ahead();
-    let mut loaded = 0;
-    for &appid in &played {
-        if matches!(steam.player_achievements(&steam_id, appid), Ok(steam::PlayerAchievements::List(_))) {
-            loaded += 1;
-        }
-    }
-    println!(
-        "   Batches: {ahead} of {} answers came in {} server requests; {loaded} games with achievements read.",
-        played.len(),
-        played.len().div_ceil(steam::BATCH)
-    );
-    if ahead < played.len() {
-        println!("   NOTE: not every answer came from a batch (the rest was asked one by one).");
-    }
-
-    let top: Vec<u32> = games.iter().take(40).map(|g| g.appid).collect();
-    let answer = server::lengths(&token, &top, &Default::default(), &[])?;
-    let igdb = answer.games.values().filter(|t| t.igdb.is_some()).count();
-    let players = answer.games.values().filter(|t| t.players.is_some()).count();
-    println!("3. Game lengths for your 40 most played games: {igdb} from IGDB, {players} with player times.");
-    let hours = |m: Option<u32>| m.map(|m| format!("{:.0} h", m as f64 / 60.0)).unwrap_or_else(|| "?".into());
-    for g in games.iter().take(40).filter(|g| answer.games.get(&g.appid).is_some_and(|t| t.igdb.is_some())).take(6) {
-        let i = answer.games[&g.appid].igdb.clone().unwrap_or_default();
-        println!("   {}: story {} · story + extras {} · 100% {} ({} votes)", g.name, hours(i.main), hours(i.extras), hours(i.full), i.votes);
-    }
-    println!("   Your own times on the server: {}", answer.mine.len());
-    println!("All server tests passed.");
     Ok(())
 }
 
@@ -529,7 +444,7 @@ fn set_length(library: &Library, query: &str, hours: f64) -> Result<(), String> 
         lengths.remove(&game.appid);
         println!("Removed the length of {}.", game.name);
     } else {
-        lengths.insert(game.appid, LengthEntry { name: game.name.clone(), hours, ..Default::default() });
+        lengths.insert(game.appid, LengthEntry { name: game.name.clone(), hours });
         print!("Saved: {} takes {hours} hours to 100%.", game.name);
         if game.is_perfect() {
             println!(" You already have 100%!");

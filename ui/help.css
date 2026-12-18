@@ -1,0 +1,68 @@
+/* Completionist — the Help & feedback page (help.js), the Help button in the top bar and the
+   "Updates" + downloads parts of Settings → App. Uses the tokens from style.css.
+   (Until 0.5.0-beta.5 this was server.css, with the admin panel and the server's messages.) */
+
+/* ---------- Top bar: Help button ---------- */
+.top-icon { position: relative; }
+
+/* ---------- A page without a tab button (Help) ---------- */
+.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.page-head p { margin: 6px 0 0; max-width: 760px; }
+#tab-help textarea {
+  width: 100%; resize: vertical; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); padding: 9px 12px; font: inherit; outline: none; transition: border-color .15s;
+}
+#tab-help textarea:hover { border-color: var(--hover-line); }
+#tab-help textarea:focus { border-color: var(--accent); }
+
+/* ---------- Help & feedback ---------- */
+.help-form h3 { margin-bottom: 12px; }
+.kind-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 760px) { .kind-cards { grid-template-columns: 1fr; } }
+.kind-card {
+  display: grid; justify-items: start; gap: 3px; text-align: left; padding: 14px 16px;
+  background: var(--panel2); border: 2px solid var(--line); border-radius: var(--radius-md); transition: border-color .15s, background .15s;
+}
+.kind-card .ic { width: 22px; height: 22px; color: var(--muted); margin-bottom: 4px; }
+.kind-card b { font-size: 15px; }
+.kind-card:hover { border-color: var(--hover-line); }
+.kind-card.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--panel2)); }
+.kind-card.on .ic { color: var(--accent-text); }
+.pick-first { margin: 14px 0 0; }
+.help-fields { display: grid; gap: 14px; margin-top: 18px; }
+.field { display: grid; gap: 6px; }
+.field > span, .field-head { font-weight: 600; font-size: 13px; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; }
+.field-head .muted { font-weight: 400; }
+.help-send { align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 2px; }
+.help-tip { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--panel2); }
+.help-tip > .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--muted); }
+.sent-with summary { margin-top: 0; font-size: 13px; }
+.sent-with ul { margin: 8px 0 4px; padding-left: 20px; }
+.sent-with li { margin: 3px 0; }
+.sent-with q { font-style: italic; color: var(--muted); }
+.sent-with p { margin: 4px 0 0; }
+.small-toggle { display: inline-flex; align-items: flex-start; gap: 7px; }
+.small-toggle input { width: 15px; height: 15px; margin-top: 2px; flex: none; }
+.help-more { margin-top: 18px; }
+.help-more h3 { margin-bottom: 6px; }
+.help-more .row { flex-wrap: wrap; margin-top: 12px; }
+.faq { border-top: 1px solid var(--line); padding: 9px 0; }
+.faq summary { cursor: pointer; font-weight: 600; margin: 0; }
+.faq p { margin: 6px 0 2px; max-width: 780px; }
+
+/* ---------- Settings → App: updates (normal or beta) and the creator's download numbers ---------- */
+.set-channel { margin-top: 12px; display: grid; gap: 6px; justify-items: start; }
+.set-channel .seg button { padding: 6px 12px; }
+.set-downloads { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.set-downloads table { width: 100%; margin-top: 8px; font-size: 12.5px; border-collapse: collapse; }
+.set-downloads th, .set-downloads td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--line); position: static; background: none; }
+.set-downloads th { color: var(--muted); font-weight: 600; cursor: default; }
+.set-downloads td.num, .set-downloads th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.set-downloads tr:last-child td { border-bottom: none; }
+.chip-soft {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; vertical-align: middle; white-space: nowrap;
+  font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--panel2); color: var(--muted);
+}
+.chip-soft.beta { color: var(--accent-text); background: var(--accent-soft); }
+:root[data-theme="light"] .chip-soft.beta { color: color-mix(in srgb, var(--accent-text) 80%, #000); }

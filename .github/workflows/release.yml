@@ -2,8 +2,8 @@
 # Start it on github.com: Actions → Release → Run workflow (or push a tag like v0.4.0).
 #
 # The version comes from "version" in tauri.conf.json:
-#   - with a dash (0.4.0-beta.1) → a BETA: a "pre-release" that only testers get
-#     (they choose "Beta" in the app's admin panel).
+#   - with a dash (0.4.0-beta.1) → a BETA: a "pre-release" that only players who want betas get
+#     (they choose "Beta versions too" in the app: Settings → App).
 #   - without a dash (0.4.0)      → a normal version for everyone.
 # The app finds updates through the latest.json file attached to each release.
 
@@ -30,8 +30,8 @@ jobs:
           $v = (Get-Content tauri.conf.json -Raw | ConvertFrom-Json).version
           $beta = $v.Contains('-')
           if ($beta) {
-            $name = "Completionist v$v (BETA, testers only)"
-            $body = "Test version. Testers get it from the admin panel in the app (choose Beta). Normal users keep the normal version."
+            $name = "Completionist v$v (BETA)"
+            $body = "Test version. You get it in the app when you choose Settings → App → Beta versions too. Everyone else keeps the normal version."
           } else {
             $name = "Completionist v$v"
             $body = "Download the file ending in -setup.exe below and open it. If Windows says 'Windows protected your PC', click More info, then Run anyway. Already installed? The app updates itself."

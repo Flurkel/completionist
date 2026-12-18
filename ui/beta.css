@@ -1,4 +1,4 @@
-/* Completionist — What's new, tour, update button, beta badge, privacy window. (Admin panel: server.css.) */
+/* Completionist — What's new, tour, update button, beta badge, privacy window. */
 
 /* ---------- Top bar ---------- */
 .beta-badge {
@@ -9,13 +9,7 @@
 .update-pill:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 
 /* ---------- Shared ---------- */
-.role-chip {
-  display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 10px;
-  vertical-align: 3px; margin-left: 6px; background: var(--panel2); color: var(--muted);
-}
-.role-chip.r-creator { background: var(--warn); color: #1a1205; }
-.role-chip.r-admin { background: color-mix(in srgb, var(--blue) 25%, var(--panel2)); color: var(--blue); }
-.role-chip.r-tester { background: color-mix(in srgb, var(--accent) 22%, var(--panel2)); color: var(--accent-text); }
+
 .notice-box {
   margin: 4px 0 8px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px;
   border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--line)); color: var(--text);
@@ -61,8 +55,6 @@ dialog.news-dlg { width: min(720px, 94vw); }
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 9px; margin-top: 4px;
 }
 .change .note:focus { outline: none; border-color: var(--accent); }
-
-/* (The admin panel is a page now: ui/server.css.) */
 
 /* ---------- Tour ---------- */
 dialog.tour-dlg {

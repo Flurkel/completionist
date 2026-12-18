@@ -6,8 +6,7 @@
 //!    typed on steamcommunity.com, never in this app.
 //! 3. After login, Steam sends the browser back to http://127.0.0.1:<port>/callback
 //!    with a signed answer that says which account it is.
-//! 4. Someone asks Steam if that answer is real (check_authentication): the Completionist
-//!    server (which then gives a sign-in token), or this app itself when there is no server.
+//! 4. The app asks Steam itself if that answer is real (check_authentication).
 //!    Steam answers that question only once per sign-in.
 //!
 //! Note: this only tells us WHO you are. It does not give an API key.
@@ -34,8 +33,8 @@ pub struct Answer {
 }
 
 /// Opens the Steam login in the browser (using `open_browser`) and waits for the answer.
-/// `check` makes sure the answer is real (the server, or `check_with_steam`) and returns
-/// the SteamID64. The browser tab shows whether it worked.
+/// `check` makes sure the answer is real (`check_with_steam`) and returns the SteamID64.
+/// The browser tab shows whether it worked.
 pub fn sign_in(
     open_browser: impl FnOnce(&str) -> Result<(), String>,
     mut check: impl FnMut(&Answer) -> Result<String, String>,
@@ -140,7 +139,7 @@ fn read_answer(params: Vec<(String, String)>, return_to: &str) -> Result<Answer,
     Ok(Answer { params, steam_id })
 }
 
-/// Asks Steam if this answer is really from Steam (without the server).
+/// Asks Steam if this answer is really from Steam.
 pub fn check_with_steam(answer: &Answer) -> Result<String, String> {
     let mut check: Vec<(String, String)> =
         answer.params.iter().filter(|(k, _)| k != "openid.mode").cloned().collect();

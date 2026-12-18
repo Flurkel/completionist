@@ -5,7 +5,7 @@
 //! Next time only games with new playtime are asked again: achievements can only change
 //! while playing. Results are kept in `profiles.json` (the last 40 profiles).
 
-use crate::pool::run_in_parts;
+use crate::pool::run_parallel;
 use crate::steam::{self, PlayerAchievements, Steam};
 use crate::store::{self, Library};
 use crate::sync::now;
@@ -215,10 +215,8 @@ pub fn load(
     let mut done = 0;
     on_progress(0, total);
     let jobs: Vec<u32> = todo.iter().map(|&i| games[i].appid).collect();
-    run_in_parts(
+    run_parallel(
         &jobs,
-        steam.part_size(),
-        |part| steam.prefetch_player_achievements(&part.iter().map(|appid| (steam_id, *appid)).collect::<Vec<_>>()),
         |appid| steam.player_achievements(steam_id, *appid),
         |j, result| {
             let g = &mut games[todo[j]];

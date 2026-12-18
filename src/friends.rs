@@ -1,7 +1,7 @@
 //! Compare with Steam friends. Needs your friends list to be public; friends with a
 //! private profile are shown as "private" and skipped.
 
-use crate::pool::run_in_parts;
+use crate::pool::run_parallel;
 use crate::steam::{PlayerAchievements, Steam};
 use crate::store::{self, Library};
 use crate::sync::now;
@@ -102,10 +102,8 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
     let mut friends: Vec<Option<Friend>> = vec![None; total];
     let mut done = 0;
     on_progress(0, total);
-    run_in_parts(
+    run_parallel(
         &players,
-        steam.part_size(),
-        |part| steam.prefetch_owned_games(&part.iter().map(|p| p.steamid.as_str()).collect::<Vec<_>>()),
         |p| steam.owned_games(&p.steamid),
         |i, owned| {
             let p = &players[i];
@@ -176,10 +174,8 @@ fn load_progress(steam: &Steam, data: &mut FriendsData, pairs: Vec<(usize, u32)>
     let total = todo.len();
     let mut done = 0;
     on_progress(0, total);
-    run_in_parts(
+    run_parallel(
         &todo,
-        steam.part_size(),
-        |part| steam.prefetch_player_achievements(&part.iter().map(|(_, appid, id)| (id.as_str(), *appid)).collect::<Vec<_>>()),
         |(_, appid, id)| steam.player_achievements(id, *appid),
         |i, result| {
             let (fi, appid, _) = todo[i];

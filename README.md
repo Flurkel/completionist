@@ -38,7 +38,7 @@
 Steam shows your achievements one game at a time. Completionist puts them all together and answers the
 question every completionist has: **which game can I get to 100% next, and when?**
 
-- **Sign in with Steam and you are done.** No API key, no password, nothing to pay.
+- **Everything stays on your PC.** Sign in with Steam and add your own free Steam API key once. No password, no account, no server, nothing to pay.
 - **Level up while you play.** Every achievement gives XP, and rare ones give more. Earn badges and fill your trophy case.
 - **Every game gets a difficulty from 1 to 10**, based on how rare its hardest achievement is.
 - **Tips on what to play next**: games that are almost done, where the missing achievements are not too rare.
@@ -55,12 +55,13 @@ question every completionist has: **which game can I get to 100% next, and when?
 | **Game details** | Missing achievements, easiest first, with their rarity and XP. Guide buttons (YouTube / Google) for every achievement, which friends own the game, and a Play button that starts it in Steam. |
 | **Difficulty 1-10** | For every game, from how rare its hardest achievement is (plus a little extra for a long grind). |
 | **Plan** | Click how many hours you play on weekdays and in the weekend. You get your week, day by day, and the date each game reaches 100%. Mark a game "Play first" or "Not now". |
-| **Game lengths** | How long a game takes to 100%: your own time, the middle value of other players, or data from IGDB. |
+| **Game lengths** | Type in how long a game takes to 100% ("Look up" opens HowLongToBeat to help you guess), and the Plan shows the day you get there. |
 | **Goals** | "Unlock 30 achievements this month" or "100% this game", with a new game as a reward. |
 | **Friends** | What your friends play, compare achievements, open their profile, and find multiplayer games you **all** own ("Play together"). |
 | **Discover** | Games like the ones you love, with achievements and good reviews. Also free games, and games you own but never played. |
 | **Profiles** | Look up any Steam player by profile link and see their games and completion. |
-| **Help & feedback** | Send a bug report, an idea or a question from inside the app, with a screenshot if you like. The team answers you in the app. Vote for the ideas you want most on the idea board. |
+| **Help & feedback** | Write a bug report, an idea or a question in the app. It opens a GitHub issue with everything filled in (and your app version), so you only press Submit. |
+| **Beta versions** | Want new things first? Settings → App → **Beta versions too**. Switch back any time. |
 | **Your look** | Black, Slate, Midnight, Steam blue and Light themes, accent color, background picture, text size and compact mode. Search everything with Ctrl+K. Mouse back/forward buttons work everywhere. |
 
 <p align="center">
@@ -83,34 +84,38 @@ question every completionist has: **which game can I get to 100% next, and when?
 3. Open it. Windows may show "Windows protected your PC", because the app is new and not signed with a paid
    certificate. Click **More info**, then **Run anyway**.
 4. Open Completionist, tick "I agree", and click **Sign in with Steam**.
-5. Click **Load my games**. The first time takes a minute or two.
+5. Add your free **Steam API key**: the app shows you how. Open the [Steam key page](https://steamcommunity.com/dev/apikey),
+   type `localhost` at Domain Name, tick the box, click Register, and paste the key in the app.
+6. Click **Load my games**. The first time takes a minute or two.
 
-The app **updates itself**: when a new version is out, you see an update button at the top.
+The app **updates itself** from GitHub: when a new version is out, you see an update button at the top.
 
-**Needs:** Windows 10 or 11 (64-bit). Your Steam profile and **Game details** must be set to **Public**
+**Needs:** Windows 10 or 11 (64-bit), and a Steam account that spent at least $5 in the Steam store (Steam only
+gives API keys to those accounts). Your Steam profile and **Game details** must be set to **Public**
 ([Steam privacy settings](https://steamcommunity.com/my/edit/settings)), otherwise Steam doesn't share your achievements.
 
 ## Privacy, in short
 
 - You sign in on **Steam's own website**. The app never sees or asks for your Steam password.
-- Almost everything is saved **only on your computer**.
-- The small Completionist server keeps your SteamID, Steam name and picture, your app and Windows version, the days
-  you used the app, the game times you type in, a daily request count, and what you send yourself (reports, ideas,
-  votes). Your games and achievements are **not** saved there.
-- Error reports are only sent if you turn them on.
+- **Everything stays on your computer**: your SteamID, your key, your games, achievements, goals and settings.
+- Completionist has **no server**. Your computer talks to Steam directly with your own key, and to GitHub for updates.
+  Nothing about you is stored anywhere else.
 - No ads, no tracking, no selling of data.
-- In the app (profile menu → **Privacy & terms**, or Settings → **Your data**) you can see your server data and delete it with one click.
+- Settings → **Your data** → "Open my data folder" shows every file the app saved.
 
 Read the full [privacy policy](PRIVACY.md).
 
 ## FAQ
 
 **Is it free?**
-Yes. No ads, no payments, no password. Your Steam account is your account.
+Yes. No ads, no payments, no password. Your Steam account is your account, and Steam's API key is free too.
 
-**Do I need a Steam API key?**
-No. The Completionist server reads Steam for you. If you want, you can still add your own free key in
-Settings → App, then the app talks to Steam directly from your computer.
+**Why do I need my own Steam API key?**
+Steam only shares achievement data with apps through a key. Completionist has no server of its own: your computer
+asks Steam directly with **your** key. That is why there is no limit on how many people can use the app, and why
+nothing about you is stored anywhere else. The key is free: get it on the [Steam key page](https://steamcommunity.com/dev/apikey)
+(type `localhost` at Domain Name). Steam gives keys to accounts that spent at least $5 in the store.
+Keep your key secret: never post it anywhere, also not in a bug report.
 
 **Why don't I see my achievements?**
 Set your Steam profile and **Game details** to Public in your
@@ -125,8 +130,8 @@ From the share of players who have the rarest achievement: 100% of players → 1
 Games with very many achievements get a small extra for the grind.
 
 **Where do the game lengths come from?**
-Your own time first. Then the middle value of what other Completionist players typed in (when at least 3 players did),
-then [IGDB](https://www.igdb.com/). You can always type in your own time.
+From you. Steam doesn't know how long games take, so you type in your own guess in the game window ("Look up" opens
+HowLongToBeat to help). The Plan tab lists the games that don't have a time yet.
 
 **How do levels and XP work?**
 Every achievement gives XP by how rare it is: Common (50% of players or more) 10 XP, Uncommon 20, Rare 40,
@@ -141,8 +146,9 @@ weekend. "Play first" gives a game half of your time every day; "Not now" leaves
 No. Completionist is a fan-made hobby project and is not connected to Valve or Steam.
 
 **I found a bug / I have an idea.**
-In the app: click the speech bubble at the top right (**Help & feedback**). The team answers you there.
-You can also [open an issue](https://github.com/Flurkel/completionist/issues) on GitHub. Thank you!
+In the app: click the speech bubble at the top right (**Help & feedback**). Write what happened, and the app opens a
+GitHub issue with everything filled in. You can also [open an issue](https://github.com/Flurkel/completionist/issues)
+yourself. Thank you!
 
 ## Build it yourself
 
@@ -159,12 +165,12 @@ cargo tauri build         # installer in target\release\bundle\nsis
 
 How the code is organised:
 
-- `src/`: the Rust side (Steam Web API, sign-in through Steam OpenID, sync, stats, difficulty, levels and XP, friends, server connection).
+- `src/`: the Rust side (Steam Web API, sign-in through Steam OpenID, sync, stats, difficulty, levels and XP, friends,
+  updates from GitHub). There is no server: everything runs on the player's computer.
 - `ui/`: the app window in plain HTML, CSS and JavaScript (no build step).
-- `supabase/`: the small server (database tables and edge functions for sign-in, Steam requests and game lengths).
 - `icons/logo.svg`: the logo. All icon sizes are made from it.
 
-Built with [Tauri 2](https://tauri.app/) and Rust. Game length data from [IGDB](https://www.igdb.com/).
+Built with [Tauri 2](https://tauri.app/) and Rust.
 Font: [Outfit](https://fonts.google.com/specimen/Outfit) (SIL Open Font License). Icons based on [Lucide](https://lucide.dev/) (ISC License).
 
 ---

@@ -1,15 +1,12 @@
-//! Test versions ("beta") and roles:
-//! - Roles come from the Completionist server (admin panel → Players, or a tester code).
-//!   The app remembers the last one in `Settings.server_role`.
-//! - `testers.json` in the GitHub project is the old list. It still counts (the higher role
-//!   wins), for players who use their own Steam key without the server.
+//! Updates from GitHub, test versions ("beta") and roles. No server: everything here talks
+//! only to GitHub, or to nothing at all.
 //! - Normal versions are GitHub releases; beta versions are GitHub "pre-releases"
-//!   (a version with a dash, like 0.4.0-beta.1).
-//! - Feedback from testers is saved in `feedback.json` on this computer and sent to the server.
-//!
-//! Note: inside the app the role only decides what is shown and who gets beta updates.
-//! Beta installers on GitHub can be downloaded by anyone who finds them. Everything on the
-//! server (admin panel, tester feedback) is checked by the server itself.
+//!   (a version with a dash, like 0.4.0-beta.1). Anyone can choose beta updates in
+//!   Settings → App.
+//! - Roles only decide what the window shows: the creator (Flurkel's SteamID below), testers
+//!   (everyone who chose beta updates, or who runs a beta) and normal players.
+//! - Tester feedback (thumbs and notes in "What's new") is saved in `feedback.json` on this
+//!   computer. The window can put it in a GitHub issue for the team.
 
 use crate::store;
 use crate::sync::now;
@@ -20,28 +17,11 @@ use std::time::Duration;
 /// The GitHub project ("user/project").
 pub const REPO: &str = "Flurkel/completionist";
 
-/// The creator(s) of the app: always admin, even without a tester list.
+/// The creator(s) of the app.
 pub const CREATORS: &[&str] = &["76561199045347775"];
 
 pub fn repo_ready() -> bool {
     !REPO.starts_with("GITHUB-NAME")
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-pub struct TesterList {
-    #[serde(default)]
-    pub admins: Vec<Person>,
-    #[serde(default)]
-    pub testers: Vec<Person>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Person {
-    pub steam_id: String,
-    /// Only to make the file easy to read.
-    #[serde(default)]
-    pub name: String,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -49,32 +29,18 @@ pub struct Person {
 pub enum Role {
     User,
     Tester,
-    Admin,
     Creator,
 }
 
-pub fn role_of(steam_id: &str, list: &TesterList) -> Role {
-    let has = |people: &[Person]| people.iter().any(|p| p.steam_id == steam_id);
-    if steam_id.is_empty() {
-        Role::User
-    } else if CREATORS.contains(&steam_id) {
+/// The role of this player: the creator, a tester (beta updates chosen, or this app is a
+/// beta version itself) or a normal player.
+pub fn role_of(steam_id: &str, beta_channel: bool, beta_version: bool) -> Role {
+    if !steam_id.is_empty() && CREATORS.contains(&steam_id) {
         Role::Creator
-    } else if has(&list.admins) {
-        Role::Admin
-    } else if has(&list.testers) {
+    } else if beta_channel || beta_version {
         Role::Tester
     } else {
         Role::User
-    }
-}
-
-/// The role the server gave ("player", "tester", "admin", "creator"; anything else = User).
-pub fn server_role(role: &str) -> Role {
-    match role {
-        "creator" => Role::Creator,
-        "admin" => Role::Admin,
-        "tester" => Role::Tester,
-        _ => Role::User,
     }
 }
 
@@ -87,21 +53,78 @@ fn http() -> Result<Client, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The tester list from GitHub. Falls back to the copy saved last time (offline).
-/// The second value is false when the online list could not be loaded.
-pub fn load_testers() -> (TesterList, bool) {
-    if repo_ready() {
-        let url = format!("https://raw.githubusercontent.com/{REPO}/main/testers.json");
-        let fresh = http()
-            .and_then(|c| c.get(&url).send().map_err(|e| e.without_url().to_string()))
-            .and_then(|r| r.error_for_status().map_err(|e| e.without_url().to_string()))
-            .and_then(|r| r.json::<TesterList>().map_err(|e| e.without_url().to_string()));
-        if let Ok(list) = fresh {
-            let _ = store::write_data("testers_cache.json", &list);
-            return (list, true);
-        }
+/// The longest web address the app opens. Windows (ShellExecute) cuts longer ones without a
+/// word: its limit is 2,083 characters, and some browsers already stop near 2,048.
+pub const MAX_URL: usize = 2000;
+
+/// The text of the GitHub issue when the report is too long for a link: the window put the
+/// report on the clipboard first.
+pub const PASTE_HINT: &str = "Completionist copied your text, because it is too long for a link. \
+     Click in this box, press Ctrl+A and then Ctrl+V to paste it here.";
+
+/// The address of a new GitHub issue with this title and text filled in (Help & feedback,
+/// tester feedback). The player checks it in the browser and presses "Submit" there:
+/// nothing is sent by the app itself. `None` when the address would be longer than `MAX_URL`.
+pub fn new_issue_url(title: &str, body: &str) -> Result<Option<String>, String> {
+    let title: String = title.trim().chars().take(200).collect();
+    let body = body.trim();
+    let mut pairs = vec![("title", title.as_str())];
+    if !body.is_empty() {
+        pairs.push(("body", body));
     }
-    (store::read_data("testers_cache.json").unwrap_or_default(), false)
+    let url = reqwest::Url::parse_with_params(&format!("https://github.com/{REPO}/issues/new"), &pairs)
+        .map_err(|e| e.to_string())?;
+    Ok((url.as_str().len() <= MAX_URL).then(|| url.to_string()))
+}
+
+/// "Windows 11 (build 26100)": shown in Settings and added to bug reports.
+#[cfg(windows)]
+pub fn os_name() -> String {
+    #[repr(C)]
+    struct OsVersionInfo {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        service_pack: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+    }
+    let mut info = OsVersionInfo {
+        size: std::mem::size_of::<OsVersionInfo>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: RtlGetVersion only fills in the struct we pass, and `size` tells it how big it is.
+    // (GetVersionEx would lie about Windows 10 and 11 without an app manifest; this doesn't.)
+    if unsafe { RtlGetVersion(&mut info) } != 0 {
+        return "Windows".into();
+    }
+    windows_name(info.major, info.minor, info.build)
+}
+
+#[cfg(not(windows))]
+pub fn os_name() -> String {
+    std::env::consts::OS.to_string()
+}
+
+/// Windows 11 still says version 10.0: build 22000 and newer is Windows 11.
+pub fn windows_name(major: u32, minor: u32, build: u32) -> String {
+    let name = match (major, minor) {
+        (10, _) if build >= 22000 => "Windows 11".to_string(),
+        (10, _) => "Windows 10".to_string(),
+        (6, 3) => "Windows 8.1".to_string(),
+        (6, 2) => "Windows 8".to_string(),
+        (6, 1) => "Windows 7".to_string(),
+        _ => format!("Windows {major}.{minor}"),
+    };
+    format!("{name} (build {build})")
 }
 
 #[derive(Deserialize, Debug)]
@@ -168,7 +191,7 @@ fn releases() -> Result<Vec<GhRelease>, String> {
         .map_err(|e| format!("GitHub gave an unexpected answer: {}", e.without_url()))
 }
 
-/// Downloads of one version on GitHub (the admin panel's "Downloads", no server needed).
+/// Downloads of one version on GitHub (only the creator sees these, in Settings → App).
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Downloads {
@@ -283,26 +306,37 @@ mod tests {
 
     #[test]
     fn roles() {
-        let list = TesterList {
-            admins: vec![Person { steam_id: "1".into(), name: String::new() }],
-            testers: vec![Person { steam_id: "2".into(), name: String::new() }],
-        };
-        assert_eq!(role_of(CREATORS[0], &list), Role::Creator);
-        assert_eq!(role_of("1", &list), Role::Admin);
-        assert_eq!(role_of("2", &list), Role::Tester);
-        assert_eq!(role_of("3", &list), Role::User);
-        assert_eq!(role_of("", &list), Role::User);
+        assert_eq!(role_of(CREATORS[0], false, false), Role::Creator);
+        assert_eq!(role_of(CREATORS[0], true, true), Role::Creator);
+        assert_eq!(role_of("76561198000000001", true, false), Role::Tester);
+        assert_eq!(role_of("76561198000000001", false, true), Role::Tester);
+        assert_eq!(role_of("76561198000000001", false, false), Role::User);
+        assert_eq!(role_of("", false, false), Role::User);
     }
 
     #[test]
-    fn server_roles() {
-        assert_eq!(server_role("creator"), Role::Creator);
-        assert_eq!(server_role("admin"), Role::Admin);
-        assert_eq!(server_role("tester"), Role::Tester);
-        assert_eq!(server_role("player"), Role::User);
-        assert_eq!(server_role(""), Role::User);
-        assert_eq!(server_role("Admin"), Role::User, "only the exact names count");
-        // The higher of the two roles wins.
-        assert_eq!(server_role("tester").max(Role::Admin), Role::Admin);
+    fn issue_links() {
+        let url = new_issue_url("Bug: the plan is wrong", "Line one\nLine two & more #1").unwrap().unwrap();
+        assert!(url.starts_with("https://github.com/Flurkel/completionist/issues/new?title=Bug"));
+        let parsed = reqwest::Url::parse(&url).unwrap();
+        let pairs: Vec<(String, String)> = parsed.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+        assert_eq!(pairs[0], ("title".into(), "Bug: the plan is wrong".into()));
+        assert_eq!(pairs[1], ("body".into(), "Line one\nLine two & more #1".into()));
+        // Too long for Windows to open (also when every letter becomes several characters in
+        // the address): no link; the window copies the text and opens one with the paste hint.
+        for text in ["a".repeat(2_000), "é\n".repeat(300)] {
+            assert_eq!(new_issue_url("x", &text).unwrap(), None);
+        }
+        let hint = new_issue_url(&"Ü".repeat(130), PASTE_HINT).unwrap().unwrap();
+        assert!(hint.len() <= MAX_URL, "{}", hint.len());
+    }
+
+    #[test]
+    fn names_windows() {
+        assert_eq!(windows_name(10, 0, 26100), "Windows 11 (build 26100)");
+        assert_eq!(windows_name(10, 0, 22000), "Windows 11 (build 22000)");
+        assert_eq!(windows_name(10, 0, 19045), "Windows 10 (build 19045)");
+        assert_eq!(windows_name(6, 1, 7601), "Windows 7 (build 7601)");
+        assert!(os_name().starts_with(if cfg!(windows) { "Windows" } else { "" }));
     }
 }

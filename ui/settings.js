@@ -165,34 +165,37 @@
       <section>
         <h3>App</h3>
         <label class="toggle"><input type="checkbox" id="setAutostart"> <span>Start with Windows <span class="muted small">— opens minimized when you turn on your computer</span></span></label>
-        <label class="toggle set-errors"><input type="checkbox" id="setErrors"> <span>Send error reports <span class="muted small">— when something goes wrong, the error message goes to the team so they can fix it. Keys, sign-ins, SteamIDs and your Windows user name are removed first. Only works with the Completionist server.</span></span></label>
         <div class="row set-update">
           <button class="btn small" id="setUpdateBtn">Check for updates</button>
           <span class="muted small" id="setUpdateText"></span>
         </div>
-        <div class="set-steam">
-          <div><b>Steam connection</b> <span class="muted small" id="setSteamText"></span></div>
-          <div class="row">
-            <input type="password" id="setKey" placeholder="Your own Steam API key (optional)" spellcheck="false" autocomplete="off">
-            <button class="btn small" id="setKeySave">Save key</button>
-            <button class="btn small ghost" id="setKeyRemove" hidden>Remove my key</button>
-            <button class="link" id="setKeyPage">Get a key</button>
+        <div class="set-channel">
+          <div class="seg" id="setChannel" role="radiogroup" aria-label="Which updates">
+            <button type="button" data-channel="stable" role="radio">Normal versions</button>
+            <button type="button" data-channel="beta" role="radio">Beta versions too</button>
           </div>
-          <div class="row" id="setServerRow" hidden>
-            <button class="btn small" id="setServerConnect">Connect to the Completionist server</button>
-            <span class="muted small">Sign in through Steam once more. Then you see game lengths from other players and IGDB, and yours help them.</span>
+          <span class="muted small" id="setChannelText"></span>
+        </div>
+        <div class="set-steam">
+          <div><b>Steam API key</b> <span class="muted small" id="setSteamText"></span></div>
+          <div class="row">
+            <input type="password" id="setKey" placeholder="Paste your Steam API key" spellcheck="false" autocomplete="off">
+            <button class="btn small" id="setKeySave">Save key</button>
+            <button class="link" id="setKeyPage">Get a key</button>
           </div>
           <div class="muted small" id="setKeyMsg"></div>
         </div>
+        <div class="set-downloads" id="setDownloads" hidden></div>
       </section>
       <section>
         <h3>Your data</h3>
-        <p class="muted small set-data-text" id="setDataText"></p>
+        <p class="muted small set-data-text">Everything stays on this computer: your SteamID and key, your games and achievements,
+          your friends' public game data, goals and settings. Completionist has no server, so nothing about you is stored anywhere else.
+          The app only talks to Steam (with your key) and to GitHub (to check for updates).</p>
         <div class="row">
-          <button class="btn small" id="setDataSee">See what the server stores about me</button>
-          <button class="link" id="setDataLegal">Privacy &amp; terms (also: delete your server data)</button>
+          <button class="btn small" id="setDataFolder">Open my data folder</button>
+          <button class="link" id="setDataLegal">Privacy &amp; terms</button>
         </div>
-        <div class="legal-out set-data-out small" id="setDataOut"></div>
       </section>
     </div>
     <div class="set-foot">
@@ -341,43 +344,87 @@
       const info = await tauri.core.invoke("get_app_info");
       version = info.version;
       $("setAutostart").checked = info.autostart;
-      $("setErrors").checked = !!(window.Server && window.Server.errorsOn());
       if (!update_) setUpdateText(`You have version ${version}.`);
     } catch { /* leave the controls as they are */ }
     loadSteamInfo();
+    loadRole();
   }
 
-  // How the app talks to Steam: through the Completionist server, or with your own key.
+  // The app talks to Steam directly, with your own key.
   async function loadSteamInfo() {
     try {
       const s = await tauri.core.invoke("get_setup");
-      $("setSteamText").textContent = s.ownKey
-        ? (s.server
-          ? "— with your own Steam API key. Also connected to the Completionist server (shared game lengths)."
-          : "— with your own Steam API key.")
-        : s.server
-          ? "— through the Completionist server. No key needed. Add your own key only if the server is busy or down."
-          : "— not set up.";
-      $("setKeyRemove").hidden = !(s.ownKey && s.server);
-      $("setServerRow").hidden = !(s.serverAvailable && !s.server && s.hasProfile);
-      $("setKey").placeholder = s.ownKey ? "Paste a new key to replace yours" : "Your own Steam API key (optional)";
-      // "Your data": what the Completionist server keeps (only for players who use it).
-      $("setDataOut").textContent = "";
-      $("setDataSee").hidden = !s.server;
-      $("setDataText").textContent = s.server
-        ? "The Completionist server keeps: your SteamID, Steam name and a link to your Steam picture, your app version, Windows version and update channel, "
-          + "the days you used the app, the game times you typed in, and how many Steam requests the app made for you per day. "
-          + "And what you send yourself: bug reports, ideas and questions (with screenshots), idea votes, tester feedback, and error reports (only if you turn them on). "
-          + "Your games, achievements, goals and settings stay on this computer."
-        : "You don't use the Completionist server, so it stores nothing about you. Everything stays on this computer.";
+      $("setSteamText").textContent = s.hasKey
+        ? "— saved on this computer. Your computer talks to Steam directly with it."
+        : "— not added yet. The app needs it to load your games.";
+      $("setKey").placeholder = s.hasKey ? "Paste a new key to replace yours" : "Paste your Steam API key";
     } catch { }
   }
 
-  async function onSeeData() {
-    if (!window.Legal || !window.Legal.showServerData) return;
-    $("setDataSee").disabled = true;
-    await window.Legal.showServerData($("setDataOut"));
-    $("setDataSee").disabled = false;
+  // ---------- Updates: normal versions, or beta (test) versions too ----------
+  let channel = "stable";
+  function renderChannel() {
+    $("setChannel").querySelectorAll("button").forEach(b => {
+      const on = b.dataset.channel === channel;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", String(on));
+    });
+    $("setChannelText").textContent = channel === "beta"
+      ? "You get test versions first. They have the newest things, and sometimes bugs. Tell us about them in Help & feedback."
+      : "Only finished versions. Choose beta to try new things first (they can have bugs).";
+  }
+  async function onChannel(wanted) {
+    if (wanted === channel) return;
+    const before = channel;
+    channel = wanted;
+    renderChannel();
+    try {
+      await tauri.core.invoke("set_channel", { channel: wanted });
+      update_ = null;
+      $("setUpdateBtn").textContent = "Check for updates";
+      if (window.Beta && window.Beta.loadRole) window.Beta.loadRole();
+      setUpdateText(wanted === "beta"
+        ? "Beta versions on. Press Check for updates to get the newest test version."
+        : "Normal versions only. You get the next normal version when it comes out.");
+    } catch (err) {
+      channel = before;
+      renderChannel();
+      setUpdateText(String(err), true);
+    }
+  }
+
+  // Your role: the creator also sees how often the app is downloaded (public GitHub numbers).
+  let downloadsShown = false;
+  async function loadRole() {
+    try {
+      const r = await tauri.core.invoke("get_role");
+      channel = r.channel === "beta" ? "beta" : "stable";
+      renderChannel();
+      $("setDownloads").hidden = !r.creator;
+      if (r.creator && !downloadsShown) loadDownloads();
+    } catch { }
+  }
+  async function loadDownloads() {
+    downloadsShown = true;
+    const box = $("setDownloads");
+    box.replaceChildren(el("b", { textContent: "Downloads on GitHub" }), el("span", { className: "muted small", textContent: " — only you see this" }),
+      el("div", { className: "muted small", textContent: "Loading…" }));
+    try {
+      const list = await tauri.core.invoke("github_downloads");
+      const rows = list.slice(0, 8).map(d => el("tr", {},
+        el("td", {}, d.version, d.beta ? el("span", { className: "chip-soft beta", textContent: "beta" }) : null),
+        el("td", { textContent: d.published ? new Date(d.published).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "" }),
+        el("td", { className: "num", textContent: d.installers.toLocaleString("en-US") }),
+        el("td", { className: "num", textContent: d.checks.toLocaleString("en-US") })));
+      box.replaceChildren(el("b", { textContent: "Downloads on GitHub" }), el("span", { className: "muted small", textContent: " — only you see this" }),
+        el("table", {}, el("thead", {}, el("tr", {}, el("th", { textContent: "Version" }), el("th", { textContent: "Out since" }),
+          el("th", { className: "num", textContent: "Installs + updates" }), el("th", { className: "num", textContent: "App starts" }))),
+          el("tbody", {}, ...rows)),
+        el("div", { className: "muted small", textContent: "App starts = update checks while that version was the newest (every start checks once)." }));
+    } catch (err) {
+      downloadsShown = false;
+      box.replaceChildren(el("b", { textContent: "Downloads on GitHub" }), el("div", { className: "muted small", textContent: String(err) }));
+    }
   }
 
   function setKeyMsg(text, error = false) {
@@ -401,37 +448,6 @@
     $("setKeySave").disabled = false;
   }
 
-  async function onConnectServer() {
-    // The terms must be accepted before signing in (ui/legal.js).
-    try {
-      const s = await tauri.core.invoke("get_setup");
-      if (!s.termsAccepted && window.Legal && !(await window.Legal.gate())) return;
-    } catch { }
-    $("setServerConnect").disabled = true;
-    setKeyMsg("Sign in through Steam in your browser, then come back here.");
-    try {
-      await tauri.core.invoke("connect_server");
-      setKeyMsg("Connected to the Completionist server.");
-      loadSteamInfo();
-      // app.js: gets the shared game lengths now and redraws the screen.
-      if (typeof window.refreshLengths === "function") window.refreshLengths(true);
-      // server.js: role, messages from the team, Help & feedback.
-      if (window.Server) window.Server.hello();
-    } catch (err) {
-      setKeyMsg(String(err), true);
-    }
-    $("setServerConnect").disabled = false;
-  }
-
-  async function onRemoveKey() {
-    try {
-      await tauri.core.invoke("remove_key");
-      setKeyMsg("Your key is removed. The app uses the Completionist server again.");
-      loadSteamInfo();
-    } catch (err) {
-      setKeyMsg(String(err), true);
-    }
-  }
 
   async function onAutostart(e) {
     const wanted = e.target.checked;
@@ -494,13 +510,11 @@
     $("setRadius").addEventListener("input", e => update({ radius: parseFloat(e.target.value) }));
     $("setCompact").addEventListener("change", e => update({ compact: e.target.checked }));
     $("setAutostart").addEventListener("change", onAutostart);
-    $("setErrors").addEventListener("change", e => { if (window.Server) window.Server.setErrorsOn(e.target.checked); });
     $("setUpdateBtn").addEventListener("click", onUpdateButton);
+    $("setChannel").querySelectorAll("button").forEach(b => b.addEventListener("click", () => onChannel(b.dataset.channel)));
     $("setKeySave").addEventListener("click", onSaveKey);
     $("setKey").addEventListener("keydown", e => { if (e.key === "Enter") onSaveKey(); });
-    $("setKeyRemove").addEventListener("click", onRemoveKey);
-    $("setServerConnect").addEventListener("click", onConnectServer);
-    $("setDataSee").addEventListener("click", onSeeData);
+    $("setDataFolder").addEventListener("click", () => tauri && tauri.core.invoke("open_data_folder").catch(() => { }));
     $("setDataLegal").addEventListener("click", () => { dlg.close(); if (window.Legal) window.Legal.open("privacy"); });
     $("setKeyPage").addEventListener("click", () => tauri && tauri.core.invoke("open_key_page").catch(() => { }));
     $("setReset").addEventListener("click", () => {

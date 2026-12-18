@@ -2,10 +2,11 @@
 // Newest version first. Every change needs a unique `id` (used for tester feedback).
 //
 // type: "new" | "better" | "fixed" | "changed" | "removed" | "problem" (known problem / might be worse)
-// only (optional): "tester" or "admin" = only people with that role (or higher) see this change.
+// only (optional): "tester" = only people who use beta versions see this change,
+//   "admin" = only the creator (there is no admin panel anymore since 0.5.0-beta.6).
 // tour (optional): where the tour points.
 //   tab:    open this tab first ("overview", "progress", "plan", "games", "friends", "discover")
-//   page:   open this page first ("help" = Help & feedback, "admin" = admin / beta panel), sub = its tab
+//   page:   open this page first ("help" = Help & feedback; old entries also say "admin": skipped)
 //   target: CSS selector of the thing to point at
 //   game:   true = open a game's details window first (selectors then look inside it)
 //   menu:   true = open the profile menu first
@@ -13,23 +14,41 @@ window.CHANGELOG = [
   {
     version: "0.5.0-beta.6",
     date: "2026-12-18",
-    title: "Ready for many more players",
+    title: "Runs fully on your computer",
     changes: [
-      { id: "no-account-choice", type: "changed", title: "Use the app without an account",
-        text: "The first screen now shows two clear ways to start: sign in with Steam (a small Completionist account, no key needed) or \"No account: use your own Steam key\". Without an account your Steam data goes straight from Steam to your computer and nothing about you is stored on the Completionist server. You can still make an account later in Settings → App." },
+      // ---------- Changed ----------
+      { id: "no-server", type: "changed", title: "No more Completionist server",
+        text: "The app now runs completely on your computer. It talks to Steam directly with your own free Steam API key, and to GitHub only to check for updates. Nothing about you is stored anywhere else. This also means the app keeps working no matter how many people use it: every player has their own key, with far more requests a day than one person ever needs." },
+      { id: "own-key", type: "changed", title: "Everyone uses their own Steam key",
+        text: "Signing in with Steam now only tells the app which account is yours. Then you add your free Steam API key once (the first screen shows how). Used the app without a key before? It asks for one now; your games, goals and settings are all still there." },
+      { id: "help-github", type: "changed", title: "Help & feedback goes through GitHub",
+        text: "Write your bug report, idea or question like before. The app then opens it as a new GitHub issue in your browser, with everything filled in: check it and press \"Submit new issue\" (you need a free GitHub account). A very long text doesn't fit in a link: the app then puts it on your clipboard, and you paste it there. Or press Copy text and send it any other way. The page also has quick answers to common questions.",
+        tour: { target: "#btnHelp" } },
+      { id: "beta-for-all", type: "new", title: "Anyone can try beta versions",
+        text: "Settings → App → \"Beta versions too\" gets you test versions first, with the newest things (and sometimes bugs). Switch back to normal versions at any time." },
+      { id: "tester-notes-github", type: "changed", only: "tester", title: "Your notes on test versions",
+        text: "Your thumbs and notes in What's new are saved on your computer. \"Send them to the team\" (at the bottom of this window) opens them as one GitHub issue for this version, or press Copy to send them another way." },
+      { id: "data-folder", type: "new", title: "Open your data folder",
+        text: "Settings → Your data says what is saved on your computer, with a button to open the folder." },
+      { id: "terms-v3", type: "changed", title: "Shorter privacy text and terms",
+        text: "Without a server there is much less to explain. You are asked once to read and accept the new texts." },
+      // ---------- Better ----------
       { id: "faster-sync", type: "better", title: "Loading achievements is faster",
-        text: "Names, descriptions, icons and how rare each achievement is now come in one request per game, straight from Steam and without any key (before: two or three requests). And descriptions of hidden achievements are now there for almost every game." },
-      { id: "batched-server", type: "better", title: "The server does 25 times less work",
-        text: "When you use the server (no own key), the app now asks for the achievements of 25 games in one server request instead of 25 separate ones. The answers are also smaller." },
-      { id: "server-full", type: "new", title: "A clear message when the server is very busy",
-        text: "The free server can make about 90,000 Steam requests a day for everybody together. If that is ever used up, the app says so and explains how to keep going right away with your own free Steam key. On very busy days new accounts wait until the next day, so players who are already here keep working." },
-      { id: "fewer-hellos", type: "changed", title: "The app checks in with the server less often",
-        text: "With an account: every 15 minutes while you use the app (was 10). Without an account: once an hour, only for team messages. Minimized: never." },
-      { id: "admin-downloads", type: "new", only: "admin", title: "Downloads in the admin panel",
-        text: "Admin panel → Overview → Downloads shows installer downloads and app starts per version, straight from GitHub. This also counts players without an account, and costs the server nothing.",
-        tour: { page: "admin", sub: "overview", target: "#adminBody .facts + .panel" } },
-      { id: "sync-steps", type: "problem", title: "Sync progress moves in steps",
-        text: "Through the server, the progress bar of a sync can stand still for a few seconds every 100 games: the app is then asking for the next 100 at once. It is still working." },
+        text: "Names, descriptions, icons and how rare each achievement is now come in one request per game (before: two or three). And descriptions of hidden achievements are now there for almost every game." },
+      { id: "gzip", type: "better", title: "Smaller downloads from Steam",
+        text: "Steam's answers now come compressed, so loading is quicker on a slow internet connection." },
+      // ---------- Removed ----------
+      { id: "removed-server-parts", type: "removed", title: "Gone with the server",
+        text: "Tickets with answers inside the app, the idea board, error reports, messages from the team, tester codes and the admin panel. Help & feedback on GitHub replaces the first two." },
+      { id: "removed-shared-times", type: "removed", title: "Shared game times",
+        text: "Times from other players and from IGDB came from the server, so they are gone. Your own times stay, and \"Look up on HowLongToBeat\" helps you guess. Games without a time are listed in the Plan tab, where you can type one quickly." },
+      { id: "creator-downloads", type: "changed", only: "admin", title: "Downloads moved to Settings",
+        text: "The download numbers from GitHub (installs + updates, and app starts per version) are now in Settings → App. Only you see them." },
+      // ---------- Known problems ----------
+      { id: "key-needs-5", type: "problem", title: "A Steam key needs a $5 Steam account",
+        text: "Steam only gives API keys to accounts that have spent at least $5 in the Steam store. Players without such an account can't use the app for now." },
+      { id: "fewer-times", type: "problem", title: "The Plan knows fewer game times",
+        text: "Without shared times, the Plan only uses the times you type in yourself, so it may show fewer games until you add some." },
     ],
   },
   {

@@ -3,6 +3,10 @@
 
 //! The desktop app. The window shows the pages in the ui/ folder; the buttons there
 //! call the `#[tauri::command]` functions below.
+//!
+//! Everything runs on this computer. The app talks to Steam with the player's own API key,
+//! to GitHub for updates, and opens web pages in the browser. There is no Completionist
+//! server: nothing about the player is stored anywhere else.
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -10,9 +14,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use steam_tracker::steam::{Steam, looks_like_profile};
 use steam_tracker::release::{self, Feedback, Role};
-use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library};
+use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library, Settings};
 use steam_tracker::sync::{self, SyncEvent};
-use steam_tracker::{dashboard, friends, openid, profile, server, suggest, together};
+use steam_tracker::{dashboard, friends, openid, profile, suggest, together};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -23,11 +27,12 @@ static SYNCING: AtomicBool = AtomicBool::new(false);
 /// "Start with Windows" opens the app with this, so it starts minimized.
 const MINIMIZED_ARG: &str = "--minimized";
 
-/// The newest crash inside the app (message + place in the code), for error reports.
+/// The newest crash inside the app (message + place in the code), for bug reports.
 static LAST_PANIC: Mutex<String> = Mutex::new(String::new());
 
 /// Remembers crashes. `background` turns them into "Something went wrong inside the app.";
-/// the window can then ask `last_panic` what it was (only sent when error reports are on).
+/// the window can then ask `last_panic` what it was (added to a bug report only when the
+/// player sends one, and they see it first).
 fn remember_panics() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -60,6 +65,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             store::set_data_dir(app.path().app_data_dir()?);
+            // Older versions could sign in to a server: forget that sign-in on this computer.
+            let _ = store::forget_old_server_data();
             if std::env::args().any(|a| a == MINIMIZED_ARG)
                 && let Some(window) = app.get_webview_window("main")
             {
@@ -77,12 +84,7 @@ fn main() {
             get_dashboard,
             get_game,
             set_length,
-            refresh_lengths,
-            remove_key,
-            connect_server,
             accept_terms,
-            my_server_data,
-            delete_server_data,
             set_play_time,
             set_plan_choice,
             open_store_page,
@@ -93,6 +95,8 @@ fn main() {
             open_profile,
             open_privacy_page,
             open_help_page,
+            issue_fits,
+            open_issue,
             set_hidden,
             set_impossible,
             add_goal,
@@ -118,8 +122,6 @@ fn main() {
             save_feedback,
             get_feedback,
             open_data_folder,
-            server_hello,
-            server_api,
             last_panic,
             sign_out,
         ])
@@ -153,10 +155,18 @@ fn open_search(base: &str, param: &str, query: &str) -> Result<(), String> {
     open_in_browser(url.as_str())
 }
 
+/// The Steam connection, with your own API key.
+fn steam_for(settings: &Settings) -> Result<Steam, String> {
+    if settings.api_key.is_empty() {
+        return Err("Add your Steam API key first (Settings → App → Steam API key).".into());
+    }
+    Steam::new(settings.api_key.clone())
+}
+
 /// The Steam connection and your SteamID, for features that need the internet.
 fn steam_and_library() -> Result<(Steam, Library), String> {
     let settings = store::load_settings()?;
-    let steam = server::steam_for(&settings)?;
+    let steam = steam_for(&settings)?;
     let library = store::load_library()?.ok_or("Load your games first.")?;
     Ok((steam, library))
 }
@@ -165,14 +175,8 @@ fn steam_and_library() -> Result<(Steam, Library), String> {
 #[serde(rename_all = "camelCase")]
 struct Setup {
     has_profile: bool,
-    /// Can talk to Steam: your own key, or signed in to the server.
-    has_key: bool,
     /// Your own Steam API key is saved.
-    own_key: bool,
-    /// Signed in to the Completionist server.
-    server: bool,
-    /// This version of the app has a server at all.
-    server_available: bool,
+    has_key: bool,
     has_library: bool,
     /// Accepted the current terms + privacy text.
     terms_accepted: bool,
@@ -189,13 +193,10 @@ async fn get_setup() -> Result<Setup, String> {
         let library = store::load_library()?;
         Ok(Setup {
             has_profile: !settings.profile.is_empty(),
-            has_key: server::ready(&settings),
-            own_key: !settings.api_key.is_empty(),
-            server: server::enabled() && !settings.server_token.is_empty(),
-            server_available: server::enabled(),
+            has_key: !settings.api_key.is_empty(),
             has_library: library.is_some(),
-            terms_accepted: settings.terms_accepted == server::TERMS_VERSION,
-            terms_old: !settings.terms_accepted.is_empty() && settings.terms_accepted != server::TERMS_VERSION,
+            terms_accepted: settings.terms_accepted == store::TERMS_VERSION,
+            terms_old: !settings.terms_accepted.is_empty() && settings.terms_accepted != store::TERMS_VERSION,
             persona: library.as_ref().map(|l| l.persona.clone()).unwrap_or_default(),
             avatar: library.map(|l| l.avatar).unwrap_or_default(),
         })
@@ -203,78 +204,24 @@ async fn get_setup() -> Result<Setup, String> {
     .await
 }
 
-/// "Sign in with Steam". With the server, this is all a user needs (no API key).
-/// Returns whether the server sign-in worked.
+/// "Sign in with Steam": you log in on Steam's own website, and the app learns your SteamID
+/// (never your password). The app checks Steam's answer with Steam itself.
 #[tauri::command]
 async fn sign_in() -> Result<Value, String> {
     background(|| {
         check_terms()?;
-        let mut token = None;
-        let steam_id = openid::sign_in(open_in_browser, |answer| {
-            match server::login(&answer.params) {
-                Ok(session) => {
-                    token = Some(session.token);
-                    return Ok(session.steam_id);
-                }
-                Err(server::LoginError::Refused(message)) => return Err(message),
-                Err(server::LoginError::Unreachable(_)) => {} // no server: check it ourselves
-            }
-            openid::check_with_steam(answer)
-        })?;
+        let steam_id = openid::sign_in(open_in_browser, openid::check_with_steam)?;
         let mut settings = store::load_settings()?;
         settings.profile = steam_id.clone();
-        if let Some(token) = &token {
-            settings.server_token = token.clone();
-        }
         store::save_settings(&settings)?;
-        Ok(json!({ "steamId": steam_id, "server": token.is_some() }))
-    })
-    .await
-}
-
-/// For users who already use the app (with their own key): sign in through Steam once more
-/// to connect to the Completionist server, for shared game lengths. Keeps the key and the
-/// account; refuses a different Steam account than the one the app shows.
-#[tauri::command]
-async fn connect_server() -> Result<(), String> {
-    background(|| {
-        if !server::enabled() {
-            return Err("This version of the app has no server.".into());
-        }
-        check_terms()?;
-        let mut token = None;
-        let steam_id = openid::sign_in(open_in_browser, |answer| match server::login(&answer.params) {
-            Ok(session) => {
-                token = Some(session.token);
-                Ok(session.steam_id)
-            }
-            Err(server::LoginError::Refused(message)) => Err(message),
-            Err(server::LoginError::Unreachable(message)) => {
-                Err(format!("The Completionist server can't be reached right now. {message}"))
-            }
-        })?;
-        let token = token.ok_or("The server did not answer.")?;
-        let mut settings = store::load_settings()?;
-        let current = match store::load_library()? {
-            Some(library) => library.steam_id,
-            None => settings.profile.clone(),
-        };
-        let is_id = |s: &str| s.len() == 17 && s.chars().all(|c| c.is_ascii_digit());
-        if is_id(&current) && current != steam_id {
-            return Err("You signed in with a different Steam account than the one in the app. Sign in with the same account, or sign out first to switch accounts.".into());
-        }
-        if settings.profile.is_empty() {
-            settings.profile = steam_id;
-        }
-        settings.server_token = token;
-        store::save_settings(&settings)
+        Ok(json!({ "steamId": steam_id }))
     })
     .await
 }
 
 /// Accepting the terms + privacy text must come before signing in.
 fn check_terms() -> Result<(), String> {
-    if store::load_settings()?.terms_accepted == server::TERMS_VERSION {
+    if store::load_settings()?.terms_accepted == store::TERMS_VERSION {
         Ok(())
     } else {
         Err("Please accept the terms and privacy rules first.".into())
@@ -286,42 +233,8 @@ fn check_terms() -> Result<(), String> {
 async fn accept_terms() -> Result<(), String> {
     background(|| {
         let mut settings = store::load_settings()?;
-        settings.terms_accepted = server::TERMS_VERSION.to_string();
+        settings.terms_accepted = store::TERMS_VERSION.to_string();
         store::save_settings(&settings)
-    })
-    .await
-}
-
-fn server_token() -> Result<String, String> {
-    let settings = store::load_settings()?;
-    if !server::enabled() || settings.server_token.is_empty() {
-        return Err("You are not signed in to the Completionist server, so it has no data about you.".into());
-    }
-    Ok(settings.server_token)
-}
-
-/// Everything the Completionist server has stored about you.
-#[tauri::command]
-async fn my_server_data() -> Result<Value, String> {
-    background(|| server::my_data(&server_token()?)).await
-}
-
-/// Deletes your account and everything that belongs to it on the server. With your own API
-/// key the app keeps working (it talks to Steam directly); without one, the app signs out.
-/// Returns true when the app signed out.
-#[tauri::command]
-async fn delete_server_data() -> Result<bool, String> {
-    background(|| {
-        server::delete_account(&server_token()?)?;
-        let mut settings = store::load_settings()?;
-        settings.server_token.clear();
-        settings.server_role.clear();
-        if settings.api_key.is_empty() {
-            sign_out_now()?;
-            return Ok(true);
-        }
-        store::save_settings(&settings)?;
-        Ok(false)
     })
     .await
 }
@@ -398,6 +311,29 @@ fn open_help_page(page: String) -> Result<(), String> {
     open_in_browser(&format!("https://github.com/{}/{page}", release::REPO))
 }
 
+/// Does this report fit in a link with everything filled in? If not, the window copies the
+/// text to the clipboard before `open_issue` (Windows can't open very long addresses).
+#[tauri::command]
+fn issue_fits(title: String, body: String) -> Result<bool, String> {
+    Ok(release::new_issue_url(&title, &body)?.is_some())
+}
+
+/// Help & feedback: opens a new GitHub issue in the browser with this title and text already
+/// filled in. The player reads it there and presses "Submit" (GitHub needs a free account);
+/// the app itself sends nothing. A text that is too long for a link was copied by the window:
+/// then the issue only asks to paste it.
+#[tauri::command]
+fn open_issue(title: String, body: String) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err("Write a title first.".into());
+    }
+    let url = match release::new_issue_url(&title, &body)? {
+        Some(url) => url,
+        None => release::new_issue_url(&title, release::PASTE_HINT)?.ok_or("The title is too long.")?,
+    };
+    open_in_browser(&url)
+}
+
 /// Steam's privacy settings page (to make the friends list public).
 #[tauri::command]
 fn open_privacy_page() -> Result<(), String> {
@@ -431,21 +367,6 @@ async fn save_key(key: String) -> Result<String, String> {
     .await
 }
 
-/// Forgets your own Steam API key (only when you are signed in to the server,
-/// so the app can still reach Steam).
-#[tauri::command]
-async fn remove_key() -> Result<(), String> {
-    background(|| {
-        let mut settings = store::load_settings()?;
-        if !server::enabled() || settings.server_token.is_empty() {
-            return Err("Without your key the app can't reach Steam. Sign in with Steam to use the server first.".into());
-        }
-        settings.api_key.clear();
-        store::save_settings(&settings)
-    })
-    .await
-}
-
 /// Downloads everything from Steam. Sends "sync-event" messages to the window while it works.
 #[tauri::command]
 async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
@@ -457,7 +378,7 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
         if settings.profile.is_empty() {
             return Err("Finish the setup first.".into());
         }
-        let steam = server::steam_for(&settings)?;
+        let steam = steam_for(&settings)?;
         let summary = sync::run(&steam, &settings.profile, full, &mut |event| {
             let payload = match event {
                 SyncEvent::Status(text) => json!({ "status": text }),
@@ -468,7 +389,7 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
         let choices = store::load_choices()?;
         let mut library = summary.library;
         store::apply_choices(&mut library, &choices);
-        let mut data = dashboard::build(&library, &all_lengths()?, &choices, settings.play_time, sync::now());
+        let mut data = dashboard::build(&library, &store::load_lengths()?, &choices, settings.play_time, sync::now());
         data["syncInfo"] = json!({
             "privateLeftOut": summary.private_left_out,
             "failed": summary.failed,
@@ -480,16 +401,9 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
     result
 }
 
-/// Your own game lengths plus the server's (players + IGDB) for the other games.
-fn all_lengths() -> Result<store::Lengths, String> {
-    let own = store::load_lengths()?;
-    let community = store::load_community_lengths().unwrap_or_default();
-    Ok(server::merged_lengths(&own, &community))
-}
-
 fn current_dashboard() -> Result<Option<Value>, String> {
     let settings = store::load_settings()?;
-    let lengths = all_lengths().unwrap_or_default();
+    let lengths = store::load_lengths().unwrap_or_default();
     let choices = store::load_choices()?;
     Ok(store::load_library()?
         .map(|lib| dashboard::build(&lib, &lengths, &choices, settings.play_time, sync::now())))
@@ -507,23 +421,10 @@ async fn get_game(appid: u32) -> Result<Value, String> {
 
 fn game_json(appid: u32) -> Result<Value, String> {
     let library = store::require_library()?;
-    let own = store::load_lengths()?;
-    let community = store::load_community_lengths().unwrap_or_default();
-    let mut row = dashboard::game_detail(&library, &server::merged_lengths(&own, &community), appid)
-        .ok_or("Game not found.")?;
-    // Everything known about the length, for the box in the game window.
-    let times = community.games.get(&appid);
-    row["times"] = json!({
-        "server": server::enabled() && !store::load_settings()?.server_token.is_empty(),
-        "mine": own.get(&appid).map(|l| l.hours),
-        "players": times.and_then(|t| t.players.clone()),
-        "igdb": times.and_then(|t| t.igdb.clone()),
-    });
-    Ok(row)
+    dashboard::game_detail(&library, &store::load_lengths()?, appid).ok_or_else(|| "Game not found.".into())
 }
 
-/// Saves how many hours a game takes to 100% (0 = remove), and shares it with the server.
-/// Returns the new dashboard.
+/// Saves how many hours a game takes to 100% (0 = remove). Returns the new dashboard.
 #[tauri::command]
 async fn set_length(appid: u32, hours: f64) -> Result<Option<Value>, String> {
     background(move || {
@@ -536,42 +437,9 @@ async fn set_length(appid: u32, hours: f64) -> Result<Option<Value>, String> {
         if hours == 0.0 {
             lengths.remove(&appid);
         } else {
-            lengths.insert(appid, LengthEntry { name: game.name.clone(), hours, ..Default::default() });
+            lengths.insert(appid, LengthEntry { name: game.name.clone(), hours });
         }
         store::save_lengths(&lengths)?;
-        let settings = store::load_settings()?;
-        if server::enabled() && !settings.server_token.is_empty() {
-            let mut community = store::load_community_lengths().unwrap_or_default();
-            // Not reachable now? Then it goes with the next refresh.
-            let _ = server::push_length(&settings.server_token, appid, hours, &mut community);
-            store::save_community_lengths(&community)?;
-        }
-        current_dashboard()
-    })
-    .await
-}
-
-/// Gets the newest game lengths from the server (all players + IGDB) and shares yours.
-/// Without `force` it does nothing when the last update is less than 6 hours old.
-/// Returns the new dashboard, or None when nothing was done.
-#[tauri::command]
-async fn refresh_lengths(force: bool) -> Result<Option<Value>, String> {
-    background(move || {
-        let settings = store::load_settings()?;
-        if !server::enabled() || settings.server_token.is_empty() {
-            return Ok(None);
-        }
-        let Some(library) = store::load_library()? else { return Ok(None) };
-        let mut community = store::load_community_lengths().unwrap_or_default();
-        let now = sync::now();
-        if !force && now.saturating_sub(community.fetched_at) < 6 * 3600 {
-            return Ok(None);
-        }
-        let mut own = store::load_lengths()?;
-        if server::refresh_lengths(&settings.server_token, &library, &mut own, &mut community, now)? {
-            store::save_lengths(&own)?;
-        }
-        store::save_community_lengths(&community)?;
         current_dashboard()
     })
     .await
@@ -932,7 +800,7 @@ async fn play_together(app: AppHandle, steam_ids: Vec<String>) -> Result<togethe
 fn get_app_info(app: AppHandle) -> Value {
     json!({
         "version": app.package_info().version.to_string(),
-        "os": server::os_name(),
+        "os": release::os_name(),
         "autostart": app.autolaunch().is_enabled().unwrap_or(false),
     })
 }
@@ -945,105 +813,46 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     manager.is_enabled().map_err(|e| e.to_string())
 }
 
-/// Your role (creator, admin, tester or user): the higher of the one the server gave last
-/// time and the old testers.json list. Also: was the online list reachable, and your SteamID.
-fn current_role() -> Result<(Role, bool, String), String> {
-    let settings = store::load_settings()?;
-    let steam_id = match store::load_library()? {
+/// Your SteamID (from your games, or from the setup when no games are loaded yet).
+fn my_steam_id(settings: &Settings) -> Result<String, String> {
+    Ok(match store::load_library()? {
         Some(lib) => lib.steam_id,
         None => settings.profile.clone(),
-    };
-    let (list, online) = release::load_testers();
-    let role = release::role_of(&steam_id, &list).max(release::server_role(&settings.server_role));
-    Ok((role, online, steam_id))
+    })
 }
 
-/// Only testers (and admins) get beta versions, even if the setting says beta.
+/// Beta updates: anyone who chose them in Settings → App gets the test versions.
 fn uses_beta() -> Result<bool, String> {
-    Ok(store::load_settings()?.wants_beta() && current_role()?.0 >= Role::Tester)
+    Ok(store::load_settings()?.wants_beta())
 }
 
-/// Downloads per version from GitHub's public numbers (admin panel → Overview). Costs the
-/// server nothing: also counts players without a Completionist account.
+/// Downloads per version from GitHub's public numbers (only the creator sees these, in
+/// Settings → App). Every app start checks for an update once, so latest.json downloads
+/// show roughly how often the app is opened.
 #[tauri::command]
 async fn github_downloads() -> Result<Value, String> {
     background(|| Ok(json!(release::downloads()?))).await
 }
 
-/// Your role and version info, for the admin / beta panel.
+/// Your role and version info: who sees test notes in "What's new" and the downloads box.
 #[tauri::command]
 async fn get_role(app: AppHandle) -> Result<Value, String> {
     let version = app.package_info().version.to_string();
     background(move || {
-        let (role, online, steam_id) = current_role()?;
         let settings = store::load_settings()?;
+        let steam_id = my_steam_id(&settings)?;
+        let is_beta = version.contains('-');
+        let role = release::role_of(&steam_id, settings.wants_beta(), is_beta);
         Ok(json!({
             "role": role,
-            "serverRole": settings.server_role,
             "steamId": steam_id,
-            "channel": if role >= Role::Tester && settings.wants_beta() { "beta" } else { "stable" },
-            "version": version,
-            "isBeta": version.contains('-'),
-            "repoReady": release::repo_ready(),
-            "listOnline": online,
-            "feedbackCount": release::load_feedback()?.len(),
-        }))
-    })
-    .await
-}
-
-/// The server sign-in for requests the window makes (tickets, idea board, admin panel).
-fn api_token() -> Result<String, String> {
-    if !server::enabled() {
-        return Err("This version of the app has no server.".into());
-    }
-    let settings = store::load_settings()?;
-    if settings.server_token.is_empty() {
-        return Err("Connect to the Completionist server first: Settings → App → Steam connection.".into());
-    }
-    Ok(settings.server_token)
-}
-
-/// Says hello to the server when the app starts (and every few minutes): app version, update
-/// channel and Windows version. Answers your role, the switches, messages from the team and
-/// new replies to your tickets. Without a server sign-in it only gets the switches and
-/// messages, and nothing is saved on the server.
-#[tauri::command]
-async fn server_hello(app: AppHandle) -> Result<Value, String> {
-    let version = app.package_info().version.to_string();
-    background(move || {
-        if !server::enabled() {
-            return Ok(json!({ "connected": false, "off": true }));
-        }
-        let mut settings = store::load_settings()?;
-        // Before you accept the (new) privacy text, the server gets nothing that says who you are.
-        let token = if settings.terms_accepted == server::TERMS_VERSION { settings.server_token.clone() } else { String::new() };
-        let body = json!({
-            "version": version,
             "channel": if settings.wants_beta() { "beta" } else { "stable" },
-            "os": server::os_name(),
-        });
-        let answer = server::api(Some(&token), "POST", "app/hello", Some(&body))?;
-        // Remember the role, so beta updates and the panels also work offline.
-        if !token.is_empty()
-            && let Some(role) = answer["role"].as_str()
-            && settings.server_role != role
-        {
-            settings.server_role = role.to_string();
-            store::save_settings(&settings)?;
-        }
-        Ok(answer)
-    })
-    .await
-}
-
-/// One request to the server's `app` or `admin` function (tickets, idea board, tester codes,
-/// admin panel...). The server checks who you are and what your role allows.
-#[tauri::command]
-async fn server_api(method: String, path: String, body: Option<Value>) -> Result<Value, String> {
-    background(move || {
-        let token = if path == "health" { String::new() } else { api_token()? };
-        server::api(Some(&token), &method, &path, body.as_ref())
+            "version": version,
+            "isBeta": is_beta,
+            "repoReady": release::repo_ready(),
+            "feedbackCount": release::load_feedback()?.len(),
+            "creator": role == Role::Creator,
+        }))
     })
     .await
 }
@@ -1054,15 +863,12 @@ fn last_panic() -> String {
     LAST_PANIC.lock().map(|mut last| std::mem::take(&mut *last)).unwrap_or_default()
 }
 
-/// "stable" or "beta". Only for testers and admins.
+/// "stable" or "beta" (test versions: anyone may choose them).
 #[tauri::command]
 async fn set_channel(channel: String) -> Result<(), String> {
     background(move || {
         if channel != "stable" && channel != "beta" {
             return Err("Unknown channel.".into());
-        }
-        if channel == "beta" && current_role()?.0 < Role::Tester {
-            return Err("Only testers can use beta versions.".into());
         }
         let mut settings = store::load_settings()?;
         settings.channel = if channel == "beta" { channel } else { String::new() };
@@ -1145,14 +951,12 @@ fn open_data_folder() -> Result<(), String> {
 /// Game lengths and your choices (hidden games, goals) are kept.
 #[tauri::command]
 async fn sign_out() -> Result<(), String> {
-    background(sign_out_now).await
-}
-
-fn sign_out_now() -> Result<(), String> {
-    store::delete_settings()?;
-    store::delete_library()?;
-    friends::delete()?;
-    profile::delete_all()?;
-    store::remove_data("suggestions.json")?;
-    store::remove_data("community_lengths.json")
+    background(|| {
+        store::delete_settings()?;
+        store::delete_library()?;
+        friends::delete()?;
+        profile::delete_all()?;
+        store::remove_data("suggestions.json")
+    })
+    .await
 }

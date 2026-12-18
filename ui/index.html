@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="difficulty.css">
 <link rel="stylesheet" href="features.css">
 <link rel="stylesheet" href="beta.css">
-<link rel="stylesheet" href="server.css">
+<link rel="stylesheet" href="help.css">
 <script src="settings.js"></script>
 </head>
 <body>
@@ -34,7 +34,7 @@
     <div class="setup-perks">
       <span><span data-icon="check"></span> Free</span>
       <span><span data-icon="lock"></span> No password</span>
-      <span><span data-icon="trophy"></span> Every Steam game</span>
+      <span><span data-icon="shield"></span> Stays on your PC</span>
     </div>
 
     <div class="step" id="step1">
@@ -48,9 +48,9 @@
             and the <button class="link" id="btnPrivacyLink" type="button">privacy rules</button>.</span></label>
           <button class="btn steam" id="btnSignIn">Sign in with Steam</button>
           <p class="muted small" id="signInWait" hidden>Finish signing in, in your browser… then come back here.</p>
-          <p class="muted small">Signing in makes a small Completionist account, so you need no key, and you can send feedback and share game times.</p>
-          <button class="link" id="btnShowLink">No account: use your own Steam key</button>
-          <p class="muted small" id="linkHelp" hidden>Paste your profile link, then add your free Steam key below. Your Steam data then goes straight from Steam to this computer, and nothing about you is stored on the Completionist server. You can still make an account later (Settings → App).</p>
+          <p class="muted small">This only tells the app which Steam account is yours. No Completionist account is made: everything stays on this computer.</p>
+          <button class="link" id="btnShowLink">Or paste your profile link instead</button>
+          <p class="muted small" id="linkHelp" hidden>Your Steam profile link, like https://steamcommunity.com/id/yourname, or your SteamID (17 numbers).</p>
           <div class="row" id="linkRow" hidden>
             <input id="profileLink" placeholder="https://steamcommunity.com/id/yourname">
             <button class="btn" id="btnSaveLink">Use this</button>
@@ -65,6 +65,7 @@
       <div class="step-body">
         <h3>Add your free Steam API key</h3>
         <div id="step2-todo">
+          <p class="notice-box key-needed" id="keyNeeded" hidden>Welcome back! Completionist now runs fully on your computer, without a server. To keep loading your achievements, add your own free Steam API key here. Your games, goals and settings are still there.</p>
           <p class="muted">Steam needs a key so the app can read your achievements. You only do this once.</p>
           <ol class="howto">
             <li><button class="link" id="btnKeyPage">Open the Steam key page</button> (it opens in your browser)</li>
@@ -76,7 +77,7 @@
             <input id="apiKey" placeholder="Paste your key here" spellcheck="false" autocomplete="off">
             <button class="btn" id="btnSaveKey">Save key</button>
           </div>
-          <p class="muted small">The key is saved only on this computer. Steam gives keys to accounts that have spent at least $5 in the Steam store.</p>
+          <p class="muted small">The key is saved only on this computer, and your computer talks to Steam directly with it. Steam gives keys to accounts that have spent at least $5 in the Steam store.</p>
         </div>
         <p class="done" id="step2-done" hidden>✓ Key saved</p>
       </div>
@@ -130,9 +131,7 @@
         <span class="caret">▴</span>
         <div class="menu" id="profileMenu">
           <button id="btnMyProfile"><span data-icon="user"></span> Profile</button>
-          <button id="btnAdmin" hidden><span data-icon="shield"></span> <span id="btnAdminLabel">Admin panel</span></button>
           <button id="btnHelpMenu"><span data-icon="messageSquare"></span> Help &amp; feedback</button>
-          <button id="btnJoinBeta" hidden><span data-icon="flask"></span> Join the beta</button>
           <button id="btnWhatsNew"><span data-icon="sparkle"></span> What's new</button>
           <button id="btnSettingsMenu"><span data-icon="sliders"></span> Settings</button>
           <button id="btnLegal"><span data-icon="lock"></span> Privacy &amp; terms</button>
@@ -155,8 +154,7 @@
       <div class="spacer"></div>
       <button class="btn small update-pill" id="updatePill" hidden></button>
       <span class="sync-info muted small" id="syncInfo"></span>
-      <button class="btn ghost gear-btn top-icon" id="btnHelp" title="Help &amp; feedback: report a bug or send an idea" aria-label="Help and feedback"><span data-icon="messageSquare"></span><span class="top-badge" id="helpBadge" hidden></span></button>
-      <button class="btn ghost gear-btn top-icon" id="btnBell" title="Admin panel" aria-label="Admin panel: new tickets and errors" hidden><span data-icon="bell"></span><span class="top-badge" id="bellBadge" hidden></span></button>
+      <button class="btn ghost gear-btn top-icon" id="btnHelp" title="Help &amp; feedback: report a bug or send an idea" aria-label="Help and feedback"><span data-icon="messageSquare"></span></button>
       <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
       <div class="refresh-split" id="refreshSplit">
         <button class="btn refresh-main" id="btnRefresh" title="Load new achievements from Steam"><span data-icon="refresh"></span><span id="refreshLabel">Refresh</span></button>
@@ -166,8 +164,6 @@
         </div>
       </div>
     </header>
-    <!-- Messages from the Completionist team (server.js) -->
-    <div class="note-bars" id="noteBars" hidden></div>
 
     <main>
       <!-- OVERVIEW -->
@@ -418,25 +414,10 @@
         <div class="page-head">
           <div>
             <h1>Help &amp; feedback</h1>
-            <p class="muted">Found a bug? Have an idea or a question? Tell the team. Answers show up under “My tickets”.</p>
+            <p class="muted">Found a bug? Have an idea or a question? Write it here: the app opens it on GitHub, where the team reads it and answers.</p>
           </div>
         </div>
-        <div class="subtabs" id="helpTabs" role="tablist" aria-label="Help and feedback"></div>
         <div id="helpBody"></div>
-      </section>
-
-      <!-- ADMIN / BETA PANEL (admin.js; profile menu, or the bell for admins) -->
-      <section id="tab-admin" class="tab hidden">
-        <div class="page-head">
-          <div>
-            <h1 id="adminTitle">Admin panel</h1>
-            <p class="muted" id="adminLead"></p>
-          </div>
-          <span class="spacer"></span>
-          <button class="btn small" id="adminReload" title="Load the newest data from the server" hidden><span data-icon="refresh"></span> Reload</button>
-        </div>
-        <div class="subtabs" id="adminTabs" role="tablist" aria-label="Admin panel" hidden></div>
-        <div id="adminBody"></div>
       </section>
     </main>
   </div>
@@ -523,9 +504,7 @@
 
 <script src="legal.js"></script>
 <script src="app.js"></script>
-<script src="server.js"></script>
 <script src="help.js"></script>
-<script src="admin.js"></script>
 <script src="changelog.js"></script>
 <script src="beta.js"></script>
 </body>

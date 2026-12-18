@@ -1,9 +1,10 @@
 "use strict";
 // Completionist — test versions (beta), "What's new" + tour, and the update button.
-// The admin / beta panel itself is a page now: ui/admin.js.
 // Uses helpers from app.js: $, el, call, invoke, listen, toast, uiIcon, openGame, D.
-// Rust side: get_role, check_update, install_update, save_feedback, get_feedback in src/main.rs.
-// Tester feedback is saved on this computer AND sent to the server (supabase/functions/app → feedback).
+// Rust side: get_role, check_update, install_update, save_feedback, get_feedback, open_issue.
+// Testers = everyone who chose beta updates (Settings → App) or runs a beta. Their thumbs and
+// notes are saved on this computer (feedback.json); "Send to the team" opens them as a GitHub
+// issue in the browser (nothing is sent by the app itself), "Copy" puts them on the clipboard.
 
 (function () {
   const TYPES = {
@@ -15,8 +16,8 @@
     problem: ["warning", "Known problem"],
   };
   const SEEN_KEY = "completionist.seenVersion";
-  const isTester = r => r === "tester" || r === "admin" || r === "creator";
-  const isAdmin = r => r === "admin" || r === "creator";
+  const isTester = r => r === "tester" || r === "creator";
+  const isAdmin = r => r === "creator"; // `only: "admin"` notes: just for the creator now
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const LOG = window.CHANGELOG || [];
   const NOTE_MAX = 500; // longest feedback note (same limit in src/release.rs)
@@ -25,7 +26,6 @@
   let started = false;
   let feedback = new Map(); // "version|change" -> { vote, note }
   let newsVersion = null;
-  let synced = false;     // all feedback sent to the server once this session
 
   // ---------- Start (after the first data) ----------
   async function init() {
@@ -40,24 +40,15 @@
   if (D) init();
   document.addEventListener("app-signout", () => {
     started = false;
-    synced = false;
     info = null;
-    $("btnAdmin").hidden = true;
-    $("btnJoinBeta").hidden = true;
     $("updatePill").hidden = true;
   });
-  // A tester code, or an admin gave you a new role (server.js).
-  document.addEventListener("role-changed", () => { if (started) loadRole(); });
 
+  /** Your role and channel (Settings → App calls this again after you change the channel). */
   async function loadRole() {
     try { info = await invoke("get_role"); } catch { info = null; }
-    const role = info?.role || "user";
-    $("btnAdmin").hidden = !isTester(role);
-    $("btnAdminLabel").textContent = isAdmin(role) ? "Admin panel" : "Beta panel";
-    $("btnJoinBeta").hidden = isTester(role) || !info;
     $("betaBadge").hidden = !info?.isBeta;
     if (info?.isBeta) $("betaBadge").textContent = "BETA " + info.version;
-    syncFeedback();
   }
 
   /** Opens "What's new" by itself once after an update (and for testers on a new version). */
@@ -102,7 +93,7 @@
     if (!$("updatePill").hidden) $("updatePill").textContent = text;
   });
 
-  // ---------- Tester feedback: this computer + the server ----------
+  // ---------- Tester feedback: saved on this computer, sent by you (GitHub or copy) ----------
   async function loadFeedback() {
     feedback = new Map();
     if (!isTester(info?.role)) return;
@@ -111,33 +102,37 @@
     } catch { }
   }
 
-  /** The server itself knows you as a tester (testers.json on GitHub only counts inside the app). */
-  const serverTester = () => !!window.Server?.live.connected && isTester(window.Server.live.role);
-
-  /** Sends feedback to the server (quiet: it is saved on this computer anyway). */
-  async function pushFeedback(items) {
-    const S = window.Server;
-    if (!S || !serverTester() || !items.length) return false;
+  /** Your thumbs and notes for one version, as a GitHub issue (title + Markdown text). */
+  function feedbackReport(version) {
+    const v = LOG.find(x => x.version === version);
+    const lines = [];
+    for (const c of v ? changesFor(v) : []) {
+      const f = feedback.get(`${version}|${c.id}`);
+      if (!f || (!f.vote && !f.note)) continue;
+      const vote = f.vote > 0 ? "Like" : f.vote < 0 ? "Don't like" : "No vote";
+      lines.push(`- **${c.title}** (${vote})${f.note ? `: ${f.note.replace(/\s+/g, " ").trim()}` : ""}`);
+    }
+    if (!lines.length) return null;
+    return {
+      title: `Beta feedback: ${version}`,
+      body: [`My thumbs and notes for version ${version}:`, "", ...lines, "", "_Sent from Completionist (What's new)._"].join("\n"),
+    };
+  }
+  async function sendFeedback() {
+    const r = feedbackReport(newsVersion);
+    if (!r) { toast("Give a thumbs up or down, or write a note first."); return; }
+    await window.Help.openIssue(r);
+  }
+  async function copyFeedback() {
+    const r = feedbackReport(newsVersion);
+    if (!r) { toast("Give a thumbs up or down, or write a note first."); return; }
     try {
-      await S.api("POST", "app/feedback", { items: items.map(f => ({
-        version: f.version, change: f.change, title: f.title || "", vote: f.vote || 0, note: f.note || "",
-        time: f.time ? new Date(f.time * 1000).toISOString() : new Date().toISOString(),
-      })) });
-      return true;
+      await navigator.clipboard.writeText(`${r.title}\n\n${r.body}`);
+      toast("Copied. Paste it wherever you like to send it.", "ok");
     } catch {
-      return false;
+      toast("Could not copy.", "error");
     }
   }
-  /** Once per session: everything saved on this computer goes to the server (older versions too). */
-  async function syncFeedback() {
-    if (synced || !serverTester()) return;
-    synced = true;
-    let list = [];
-    try { list = await invoke("get_feedback"); } catch { }
-    if (list.length && !(await pushFeedback(list.slice(-300)))) synced = false;
-  }
-  // The first answer from the server can come after loadRole(): try again then.
-  if (window.Server) window.Server.onChange(() => { if (started && info) syncFeedback(); });
 
   // ---------- What's new ----------
   /** The changes of a version you may see: some are only for testers or admins (`only`). */
@@ -174,12 +169,14 @@
         el("h4", { className: "news-group t-" + type }, uiIcon(TYPES[type][0]), " " + TYPES[type][1]),
         ...list.map(c => changeRow(v.version, c, canVote)),
       ]));
-    $("newsTour").disabled = !changes.some(c => c.tour);
-    const L = window.Server?.live;
-    $("newsNote").textContent = !canVote ? ""
-      : !L?.connected ? "Your thumbs and notes are saved on this computer. Connect to the server so the team gets them."
-      : serverTester() ? "Your thumbs and notes go to the team."
-      : "Your thumbs and notes are saved on this computer. The server doesn't know you are a tester yet: ask the team.";
+    $("newsTour").disabled = !changes.some(tourOk);
+    const has = canVote && !!feedbackReport(v.version);
+    $("newsNote").replaceChildren(...(!canVote ? [] : [
+      el("span", { textContent: has ? "Saved on this computer. " : "Your thumbs and notes are saved on this computer. " }),
+      has ? el("button", { className: "link small", type: "button", textContent: "Send them to the team", title: "Opens a GitHub issue with your thumbs and notes for this version", onclick: sendFeedback }) : null,
+      has ? el("span", { textContent: " · " }) : null,
+      has ? el("button", { className: "link small", type: "button", textContent: "Copy", onclick: copyFeedback }) : null,
+    ].filter(Boolean)));
   }
 
   function changeRow(version, c, canVote) {
@@ -189,15 +186,14 @@
       el("div", { className: "change-text" },
         el("div", { className: "title", textContent: c.title }),
         el("div", { className: "desc", textContent: c.text })),
-      c.tour ? el("button", { className: "btn tiny", textContent: "Show me", onclick: () => startTour([c]) }) : null);
+      tourOk(c) ? el("button", { className: "btn tiny", textContent: "Show me", onclick: () => startTour([c]) }) : null);
     if (!canVote) return row;
 
     const save = async (vote, note) => {
       try {
         await call("save_feedback", { item: { version, change: c.id, title: c.title, vote, note } });
-        if (vote || note) feedback.set(key, { vote, note }); else feedback.delete(key);
+        if (vote || note) feedback.set(key, { vote, note: note.trim().slice(0, NOTE_MAX) }); else feedback.delete(key);
         renderNews();
-        pushFeedback([{ version, change: c.id, title: c.title, vote, note: note.trim().slice(0, NOTE_MAX) }]);
       } catch { }
     };
     const voteBtn = (v, iconName, label) => el("button", {
@@ -227,7 +223,7 @@
   $("btnWhatsNew").onclick = () => openNews(info?.version);
   $("newsTour").onclick = () => {
     const v = LOG.find(x => x.version === newsVersion);
-    startTour(changesFor(v).filter(c => c.tour));
+    startTour(changesFor(v).filter(tourOk));
   };
   $("newsDlg").querySelectorAll("[data-close]").forEach(b => b.onclick = () => $("newsDlg").close());
   window.closeOnBackdropClick($("newsDlg"));
@@ -235,8 +231,14 @@
   // ---------- Tour ----------
   let steps = [], stepIndex = 0;
 
+  /** Tour steps of older versions can point at parts that are gone (the admin panel, the bell). */
+  function tourOk(c) {
+    const t = c.tour;
+    return !!t && t.page !== "admin" && !/#(btnAdmin|btnBell|btnJoinBeta|noteBars|helpTabs|admin)/.test(t.target || "");
+  }
+
   function startTour(changes) {
-    steps = changes.filter(c => c.tour);
+    steps = changes.filter(tourOk);
     if (!steps.length) return;
     stepIndex = 0;
     if ($("newsDlg").open) $("newsDlg").close();
@@ -268,9 +270,8 @@
       $("gameDialog").close();
     }
     if (t.tab) document.querySelector(`.tabs [data-tab="${t.tab}"]`)?.click();
-    if (t.page === "help") window.Help.open(t.sub);
-    if (t.page === "admin") await window.Admin.open(t.sub);
-    if (t.menu) { $("btnAdmin").hidden = !isTester(info?.role); $("profileBtn").classList.add("open"); }
+    if (t.page === "help") window.Help.open();
+    if (t.menu) $("profileBtn").classList.add("open");
     await wait(t.page ? 200 : 60);
 
     const target = document.querySelector(t.target);
@@ -325,9 +326,6 @@
   addEventListener("resize", () => {
     if ($("tourDlg").open && steps[stepIndex]) place(document.querySelector(steps[stepIndex].tour.target));
   });
-
-  // ---------- The admin / beta panel (ui/admin.js) ----------
-  $("btnAdmin").onclick = () => window.Admin.open();
 
   window.Beta = { openNews, startTour, tourVersion, loadRole, info: () => info };
 })();
