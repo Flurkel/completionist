@@ -5,19 +5,52 @@ use crate::level::{self, Tier};
 use crate::stats;
 use crate::store::{Achievement, Choices, Game, GoalKind, Lengths, Library, PlayTime};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Where a game's time to 100% comes from, best first: the time you typed in yourself, the
+/// time friends who got 100% played, or a guess from your own playtime (stats::guess_hours).
+#[derive(Default)]
+pub struct Times {
+    pub own: Lengths,
+    /// (hours, how many friends) per game, from friends::hundred_percent_hours.
+    pub friends: BTreeMap<u32, (f64, usize)>,
+}
+
+/// One game's time to 100%: the hours, the hours left (unfinished games), where it comes from.
+struct Estimate {
+    hours: f64,
+    left: Option<f64>,
+    from: &'static str,
+    friends: usize,
+}
+
+impl Times {
+    fn for_game(&self, g: &Game) -> Option<Estimate> {
+        let unfinished = g.has_achievements() && !g.is_perfect();
+        let left = |h: f64| unfinished.then(|| stats::remaining_hours(g, h));
+        if let Some(l) = self.own.get(&g.appid) {
+            return Some(Estimate { hours: l.hours, left: left(l.hours), from: "own", friends: 0 });
+        }
+        if let Some(&(h, n)) = self.friends.get(&g.appid) {
+            return Some(Estimate { hours: h, left: left(h), from: "friends", friends: n });
+        }
+        stats::guess_hours(g).map(|(hours, left)| Estimate { hours, left: Some(left), from: "guess", friends: 0 })
+    }
+}
 
 /// Achievements this rare (in % of players) are probably impossible (removed events, bugs).
 pub const MAYBE_IMPOSSIBLE_BELOW: f64 = 0.05;
 
 /// `play_time`: the hours per day the user has (the Plan tab makes the week plan from it).
-pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, play_time: PlayTime, now: u64) -> Value {
+pub fn build(library: &Library, times: &Times, choices: &Choices, play_time: PlayTime, now: u64) -> Value {
     let p = stats::progress(library);
-    let no_length = stats::without_length(library, lengths);
+    let known: BTreeSet<u32> = library.games.iter().filter(|g| times.for_game(g).is_some()).map(|g| g.appid).collect();
+    let no_length = stats::without_length(library, |id| known.contains(&id));
     let next: Vec<u32> = stats::recommend(library).iter().take(12).map(|r| r.game.appid).collect();
     let h = history::history(library, now, 40);
     let lv = level::summary(library, 8);
 
-    let games: Vec<Value> = library.games.iter().map(|g| game_row(g, lengths)).collect();
+    let games: Vec<Value> = library.games.iter().map(|g| game_row(g, times)).collect();
     let goals: Vec<Value> = choices
         .goals
         .iter()
@@ -115,8 +148,8 @@ pub fn build(library: &Library, lengths: &Lengths, choices: &Choices, play_time:
     })
 }
 
-fn game_row(g: &Game, lengths: &Lengths) -> Value {
-    let length = lengths.get(&g.appid).map(|l| l.hours);
+fn game_row(g: &Game, times: &Times) -> Value {
+    let est = times.for_game(g);
     json!({
         "id": g.appid,
         "name": g.name,
@@ -133,10 +166,13 @@ fn game_row(g: &Game, lengths: &Lengths) -> Value {
         "difficulty": stats::difficulty(g),
         "difficultyLeft": if g.is_perfect() { None } else { stats::difficulty_left(g) },
         "rarest": g.rarest(),
-        "length": length,
-        "left": length
-            .filter(|_| g.has_achievements() && !g.is_perfect())
-            .map(|h| stats::remaining_hours(g, h)),
+        // Time to 100%: "own" (typed in), "friends" (friends who got 100%) or "guess" (from
+        // your playtime). The Plan uses `left`.
+        "length": est.as_ref().map(|e| e.hours),
+        "lengthFrom": est.as_ref().map(|e| e.from),
+        "friendsDone": est.as_ref().filter(|e| e.from == "friends").map(|e| e.friends),
+        "ownLength": times.own.get(&g.appid).map(|l| l.hours),
+        "left": est.as_ref().and_then(|e| e.left),
         // When it reached 100% (unix seconds), for the trophy case.
         "perfectAt": g.perfect_since(),
         "xp": level::game_xp(g),
@@ -162,7 +198,7 @@ fn achievement_json(a: &Achievement) -> Value {
 }
 
 /// Everything about one game, including the achievement list.
-pub fn game_detail(library: &Library, lengths: &Lengths, appid: u32) -> Option<Value> {
+pub fn game_detail(library: &Library, times: &Times, appid: u32) -> Option<Value> {
     let g = library.games.iter().find(|g| g.appid == appid)?;
 
     // Still to do: most common (= probably easiest) first; impossible ones last.
@@ -175,7 +211,10 @@ pub fn game_detail(library: &Library, lengths: &Lengths, appid: u32) -> Option<V
     let mut unlocked: Vec<&Achievement> = g.achievement_list().iter().filter(|a| a.unlocked).collect();
     unlocked.sort_by_key(|a| std::cmp::Reverse(a.unlock_time));
 
-    let mut row = game_row(g, lengths);
+    let mut row = game_row(g, times);
+    // Suggestions for the time editor, whatever the time now comes from.
+    row["friendsHours"] = json!(times.friends.get(&appid).map(|&(h, n)| json!({ "hours": h, "count": n })));
+    row["guessHours"] = json!(stats::guess_hours(g).map(|(h, _)| h));
     row["locked"] = locked.into_iter().map(achievement_json).collect();
     row["unlockedList"] = unlocked.into_iter().map(achievement_json).collect();
     Some(row)

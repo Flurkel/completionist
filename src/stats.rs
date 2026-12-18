@@ -170,13 +170,43 @@ pub fn remaining_hours(game: &Game, length_hours: f64) -> f64 {
     (length_hours * (1.0 - game.completion())).max(0.5)
 }
 
-/// Unfinished games nobody has a length for yet: started games first (they are the ones
-/// you can plan soonest), then the best candidates to finish.
-pub fn without_length<'a>(library: &'a Library, lengths: &Lengths) -> Vec<&'a Game> {
+/// A guess of how long a game takes to 100%, from your own playtime: the hours you played so
+/// far, divided by the part of the work you did. Rarer achievements count as more work (their
+/// XP), so a game where only the hard ones are left gets a longer guess.
+/// Gives (hours to 100%, hours left). None when there is too little to go on: less than an
+/// hour played, fewer than 2 achievements, or less than 5% of the work done. At least
+/// 10 minutes per achievement still needed: idle games unlock a lot with little playtime, and
+/// the last achievements are rarely the quick ones.
+pub fn guess_hours(game: &Game) -> Option<(f64, f64)> {
+    if !game.has_achievements() || game.is_perfect() {
+        return None;
+    }
+    let played = game.playtime_minutes as f64 / 60.0;
+    let (mut done, mut all) = (0.0, 0.0);
+    for a in game.counted() {
+        let work = crate::level::achievement_xp(a) as f64;
+        all += work;
+        if a.unlocked {
+            done += work;
+        }
+    }
+    if played < 1.0 || game.unlocked() < 2 || all <= 0.0 || done / all < 0.05 {
+        return None;
+    }
+    let still_needed = game.counted().filter(|a| !a.unlocked).count() as f64;
+    let left = (played / (done / all) - played).max(still_needed / 6.0);
+    let total = (played + left).min(5000.0);
+    let round = |h: f64| (h * 2.0).round() / 2.0;
+    Some((round(total).max(0.5), round(total - played).max(0.5)))
+}
+
+/// Unfinished games without a time to 100% (`known` says which have one): started games first
+/// (they are the ones you can plan soonest), then the best candidates to finish.
+pub fn without_length(library: &Library, known: impl Fn(u32) -> bool) -> Vec<&Game> {
     let mut list: Vec<&Game> = recommend(library)
         .into_iter()
         .map(|r| r.game)
-        .filter(|g| !lengths.contains_key(&g.appid))
+        .filter(|g| !known(g.appid))
         .collect();
     // Stable sort: keeps the recommendation order inside both groups.
     list.sort_by_key(|g| g.unlocked() == 0);
@@ -302,8 +332,27 @@ mod tests {
         };
         let mut lengths = Lengths::new();
         lengths.insert(3, crate::store::LengthEntry { name: "x".into(), hours: 5.0 });
-        let ids: Vec<u32> = without_length(&library, &lengths).iter().map(|g| g.appid).collect();
+        let ids: Vec<u32> = without_length(&library, |id| lengths.contains_key(&id)).iter().map(|g| g.appid).collect();
         assert_eq!(ids, vec![2, 1]);
+    }
+
+    #[test]
+    fn guesses_from_playtime() {
+        let with_time = |minutes, percents: &[(f64, bool)]| Game { playtime_minutes: minutes, ..game(percents) };
+        // 10 h for half the work (all achievements the same rarity): 20 h in total, 10 h left.
+        let half = with_time(600, &[(50.0, true), (50.0, true), (50.0, false), (50.0, false)]);
+        assert_eq!(guess_hours(&half), Some((20.0, 10.0)));
+        // Rarer achievements left = more work left.
+        let rare_left = with_time(600, &[(50.0, true), (50.0, true), (0.5, false), (0.5, false)]);
+        assert!(guess_hours(&rare_left).unwrap().1 > 10.0);
+        // An idle game: 1 h played, 30 of 40 done. Not 20 minutes: at least 10 minutes per
+        // achievement still needed (10 left = 1.7 h, rounded to 1.5).
+        let mut list = vec![(50.0, true); 30];
+        list.extend(vec![(50.0, false); 10]);
+        assert_eq!(guess_hours(&with_time(60, &list)), Some((2.5, 1.5)));
+        // Too little to go on: under an hour, or nothing done yet.
+        assert_eq!(guess_hours(&with_time(30, &[(50.0, true), (50.0, true), (50.0, false)])), None);
+        assert_eq!(guess_hours(&with_time(600, &[(50.0, false), (50.0, false)])), None);
     }
 
     #[test]

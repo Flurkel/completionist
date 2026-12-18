@@ -16,7 +16,8 @@ use steam_tracker::steam::{Steam, looks_like_profile};
 use steam_tracker::release::{self, Feedback, Role};
 use steam_tracker::store::{self, Goal, GoalKind, LengthEntry, Library, Settings};
 use steam_tracker::sync::{self, SyncEvent};
-use steam_tracker::{dashboard, friends, openid, profile, suggest, together};
+use steam_tracker::dashboard::Times;
+use steam_tracker::{dashboard, friends, openid, profile, suggest, together, win};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -46,6 +47,9 @@ fn remember_panics() {
         if let Ok(mut last) = LAST_PANIC.lock() {
             *last = format!("{message}{place}");
         }
+        if store::has_data_dir() {
+            let _ = store::log_error(&format!("Crash: {message}{place}"), sync::now());
+        }
         default(info);
     }));
 }
@@ -65,6 +69,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             store::set_data_dir(app.path().app_data_dir()?);
+            // The Steam key lives in Windows' Credential Manager (a key in settings.json moves there).
+            store::use_key_vault();
             // Older versions could sign in to a server: forget that sign-in on this computer.
             let _ = store::forget_old_server_data();
             if std::env::args().any(|a| a == MINIMIZED_ARG)
@@ -97,6 +103,15 @@ fn main() {
             open_help_page,
             issue_fits,
             open_issue,
+            clipboard_key,
+            now_playing,
+            log_error,
+            error_log,
+            save_backup,
+            restore_backup,
+            github_info,
+            github_issues,
+            get_notice,
             set_hidden,
             set_impossible,
             add_goal,
@@ -302,36 +317,132 @@ fn open_profile(steam_id: String) -> Result<(), String> {
     open_in_browser(&format!("https://steamcommunity.com/profiles/{steam_id}"))
 }
 
-/// A page of the app's GitHub project: "" (home), "issues" (questions) or "releases".
+/// A page of the app's GitHub project: "" (home), "issues" (reports), "releases" or "ideas"
+/// (the idea board: GitHub Discussions).
 #[tauri::command]
 fn open_help_page(page: String) -> Result<(), String> {
-    if !["", "issues", "releases"].contains(&page.as_str()) {
-        return Err("Unknown page.".into());
-    }
-    open_in_browser(&format!("https://github.com/{}/{page}", release::REPO))
+    let path = match page.as_str() {
+        "" | "issues" | "releases" => page.as_str(),
+        "ideas" => "discussions/categories/ideas",
+        _ => return Err("Unknown page.".into()),
+    };
+    open_in_browser(&format!("https://github.com/{}/{path}", release::REPO))
 }
 
 /// Does this report fit in a link with everything filled in? If not, the window copies the
 /// text to the clipboard before `open_issue` (Windows can't open very long addresses).
 #[tauri::command]
-fn issue_fits(title: String, body: String) -> Result<bool, String> {
-    Ok(release::new_issue_url(&title, &body)?.is_some())
+fn issue_fits(title: String, body: String, idea: Option<bool>) -> Result<bool, String> {
+    Ok(release::new_issue_url(&title, &body, idea.unwrap_or(false))?.is_some())
 }
 
 /// Help & feedback: opens a new GitHub issue in the browser with this title and text already
 /// filled in. The player reads it there and presses "Submit" (GitHub needs a free account);
 /// the app itself sends nothing. A text that is too long for a link was copied by the window:
 /// then the issue only asks to paste it.
+/// With `idea`, it opens a new discussion in the "Ideas" category instead (players can vote there).
 #[tauri::command]
-fn open_issue(title: String, body: String) -> Result<(), String> {
+fn open_issue(title: String, body: String, idea: Option<bool>) -> Result<(), String> {
     if title.trim().is_empty() {
         return Err("Write a title first.".into());
     }
-    let url = match release::new_issue_url(&title, &body)? {
+    let idea = idea.unwrap_or(false);
+    let url = match release::new_issue_url(&title, &body, idea)? {
         Some(url) => url,
-        None => release::new_issue_url(&title, release::PASTE_HINT)?.ok_or("The title is too long.")?,
+        None => release::new_issue_url(&title, release::PASTE_HINT, idea)?.ok_or("The title is too long.")?,
     };
     open_in_browser(&url)
+}
+
+/// "Paste key": the Steam API key the player just copied (only the key is taken from the
+/// clipboard, nothing else).
+#[tauri::command]
+async fn clipboard_key() -> Result<String, String> {
+    background(|| {
+        let text = win::clipboard_text().unwrap_or_default();
+        win::find_key(&text).ok_or_else(|| {
+            "There is no Steam key on the clipboard. On the Steam key page, select the key and press Ctrl+C first.".into()
+        })
+    })
+    .await
+}
+
+/// The game you are playing right now ("" = none): the window refreshes when you stop.
+#[tauri::command]
+async fn now_playing() -> Result<String, String> {
+    background(|| {
+        let settings = store::load_settings()?;
+        let steam = steam_for(&settings)?;
+        let steam_id = my_steam_id(&settings)?;
+        steam.now_playing(&steam_id)
+    })
+    .await
+}
+
+/// Adds an error message to errors.log on this computer (keys and SteamIDs are removed first).
+#[tauri::command]
+async fn log_error(message: String) -> Result<(), String> {
+    background(move || store::log_error(&message, sync::now())).await
+}
+
+/// The newest lines of errors.log, for a bug report (the player sees them first).
+#[tauri::command]
+async fn error_log() -> Result<Vec<String>, String> {
+    background(|| Ok(store::error_log(20))).await
+}
+
+/// Saves a backup file (goals, game times, hidden games, choices, settings, look; no key) in
+/// Documents, and shows it in Explorer. Returns where it is.
+#[tauri::command]
+async fn save_backup(app: AppHandle, look: Value) -> Result<String, String> {
+    let version = app.package_info().version.to_string();
+    let folder = app.path().document_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
+    background(move || {
+        let now = sync::now();
+        let backup = store::make_backup(look, &version, now)?;
+        let day = steam_tracker::text::date(now);
+        let mut path = folder.join(format!("Completionist backup {day}.json"));
+        let mut n = 2;
+        while path.exists() {
+            path = folder.join(format!("Completionist backup {day} ({n}).json"));
+            n += 1;
+        }
+        let text = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text).map_err(|e| format!("Could not save the backup: {e}"))?;
+        let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+        Ok(path.display().to_string())
+    })
+    .await
+}
+
+/// Puts a backup back: replaces goals, game times, hidden games and choices. Returns the look
+/// (for the window) and the new dashboard.
+#[tauri::command]
+async fn restore_backup(text: String) -> Result<Value, String> {
+    background(move || {
+        let backup = store::read_backup(&text)?;
+        store::restore_backup(&backup)?;
+        Ok(json!({ "look": backup.look, "dashboard": current_dashboard()? }))
+    })
+    .await
+}
+
+/// What the app needs to know about the GitHub project: are Discussions (the idea board) on?
+#[tauri::command]
+async fn github_info() -> Result<Value, String> {
+    background(|| Ok(json!({ "discussions": release::discussions_on()? }))).await
+}
+
+/// Open issues on GitHub, newest first (the creator's bell).
+#[tauri::command]
+async fn github_issues() -> Result<Vec<release::Issue>, String> {
+    background(release::open_issues).await
+}
+
+/// News from the maker (notice.json on GitHub): message bars and paused parts.
+#[tauri::command]
+async fn get_notice() -> Result<Value, String> {
+    background(release::notice).await
 }
 
 /// Steam's privacy settings page (to make the friends list public).
@@ -389,7 +500,7 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
         let choices = store::load_choices()?;
         let mut library = summary.library;
         store::apply_choices(&mut library, &choices);
-        let mut data = dashboard::build(&library, &store::load_lengths()?, &choices, settings.play_time, sync::now());
+        let mut data = dashboard::build(&library, &times_for(&library)?, &choices, settings.play_time, sync::now());
         data["syncInfo"] = json!({
             "privateLeftOut": summary.private_left_out,
             "failed": summary.failed,
@@ -401,12 +512,19 @@ async fn sync_now(app: AppHandle, full: bool) -> Result<Value, String> {
     result
 }
 
+/// Times to 100%: your own, friends who got 100% (from friends.json), and guesses.
+fn times_for(library: &Library) -> Result<Times, String> {
+    Ok(Times {
+        own: store::load_lengths()?,
+        friends: friends::hundred_percent_hours(&friends::load().unwrap_or_default(), &library.steam_id),
+    })
+}
+
 fn current_dashboard() -> Result<Option<Value>, String> {
     let settings = store::load_settings()?;
-    let lengths = store::load_lengths().unwrap_or_default();
     let choices = store::load_choices()?;
-    Ok(store::load_library()?
-        .map(|lib| dashboard::build(&lib, &lengths, &choices, settings.play_time, sync::now())))
+    let Some(library) = store::load_library()? else { return Ok(None) };
+    Ok(Some(dashboard::build(&library, &times_for(&library)?, &choices, settings.play_time, sync::now())))
 }
 
 #[tauri::command]
@@ -421,7 +539,7 @@ async fn get_game(appid: u32) -> Result<Value, String> {
 
 fn game_json(appid: u32) -> Result<Value, String> {
     let library = store::require_library()?;
-    dashboard::game_detail(&library, &store::load_lengths()?, appid).ok_or_else(|| "Game not found.".into())
+    dashboard::game_detail(&library, &times_for(&library)?, appid).ok_or_else(|| "Game not found.".into())
 }
 
 /// Saves how many hours a game takes to 100% (0 = remove). Returns the new dashboard.

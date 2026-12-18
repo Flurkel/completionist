@@ -19,10 +19,14 @@ It is not made by, supported by or connected to Valve or Steam.
 
 In the folder `%APPDATA%\com.flurkel.completionist`:
 
-- Your SteamID and your own Steam API key.
+- Your SteamID and your own Steam API key (the key in Windows' Credential Manager, locked to your Windows user).
 - Your games, playtime and achievements, your friends' public game data, and profiles you looked at.
 - Game times you typed in, hidden games, goals, your look settings, and your notes on test versions (only if you use
   beta versions).
+- A small error log (the newest error messages, without keys or SteamIDs), so you can add it to a bug report.
+
+"Save a backup" (Settings) writes a file with your goals, game times and choices (no key) to your Documents folder.
+It only goes somewhere else if you move it yourself.
 
 "Sign out" removes your account, key, games, friends and profiles from this computer. To remove everything,
 uninstall the app and delete that folder.
@@ -31,17 +35,20 @@ uninstall the app and delete that folder.
 
 The app reads your Steam data with the Steam Web API, using your own key: your games, playtime, achievements,
 friends list and public profile. Your computer asks Steam directly; nothing goes through anyone else.
+To refresh right after you play, the app asks Steam every few minutes which game you are in (only yours; you can turn
+this off in Settings).
 Pictures, store information and achievement lists (names, icons, how rare they are) also come straight from Steam.
 [Steam's own privacy policy](https://store.steampowered.com/privacy_agreement/) applies to Steam.
 
 ## GitHub
 
-The app is published on GitHub. It asks GitHub for updates when it starts and when you press "Check for updates".
-GitHub sees your IP address, like any website you visit.
+The app is published on GitHub. It asks GitHub for updates when it starts and when you press "Check for updates",
+and it reads a small news file there (notice.json), so the maker can show a message in the app or pause a part that
+broke. GitHub sees your IP address, like any website you visit. Nothing about you is sent.
 
-Help & feedback and "Send them to the team" open a GitHub page in your browser with your text already filled in.
-Nothing is sent until you press "Submit" there yourself. Everyone can read GitHub issues, so don't put private
-things in them.
+Help & feedback and "Send them to the team" open a GitHub page in your browser with your text already filled in
+(ideas go to the idea board, where people can vote). Nothing is sent until you press "Submit" there yourself.
+Everyone can read it on GitHub, so don't put private things in it.
 
 ## Your browser
 

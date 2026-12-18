@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use steam_tracker::store::{self, Game, LengthEntry, Library};
 use steam_tracker::sync::SyncEvent;
 use steam_tracker::text::{bar, date, fit, hours, percent};
-use steam_tracker::{dashboard, stats, steam, suggest, sync};
+use steam_tracker::{dashboard, friends, stats, steam, suggest, sync};
 
 /// Steam achievement tracker: your road to 100% in every game.
 #[derive(Parser)]
@@ -145,10 +145,13 @@ fn run(command: Command) -> Result<(), String> {
         Command::SetLength { name, hours } => set_length(&store::require_library()?, &name.join(" "), hours)?,
         Command::DashboardJson { game } => {
             let library = store::require_library()?;
-            let lengths = store::load_lengths()?;
+            let times = dashboard::Times {
+                own: store::load_lengths()?,
+                friends: friends::hundred_percent_hours(&friends::load().unwrap_or_default(), &library.steam_id),
+            };
             let value = match game {
-                Some(appid) => dashboard::game_detail(&library, &lengths, appid).ok_or("No such game")?,
-                None => dashboard::build(&library, &lengths, &store::load_choices()?, store::load_settings()?.play_time, sync::now()),
+                Some(appid) => dashboard::game_detail(&library, &times, appid).ok_or("No such game")?,
+                None => dashboard::build(&library, &times, &store::load_choices()?, store::load_settings()?.play_time, sync::now()),
             };
             println!("{value}");
         }

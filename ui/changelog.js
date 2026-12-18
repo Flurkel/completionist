@@ -12,6 +12,47 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.5.0-beta.7",
+    date: "2026-12-18",
+    title: "Smarter on your own computer",
+    changes: [
+      // ---------- New ----------
+      { id: "guess-times", type: "new", title: "Time to 100% without typing it",
+        text: "Games you played a bit now get a guess by themselves: your hours so far, and how much of the work you did (rare achievements count as more work). If friends got 100% in a game, their playtime is used instead. Your Plan uses these times too, marked \"about\" or \"a guess\". Your own time always wins.",
+        tour: { game: true, target: ".time-tile" } },
+      { id: "quick-hours", type: "new", title: "Times in one click",
+        text: "Pick 5, 10, 20, 50 or 100 hours with one click, in a game's window and in the Plan's \"Games without a time\". The game window also offers \"Friends\" and \"Your pace\" times when there are any.",
+        tour: { tab: "plan", target: "#noLengthList" } },
+      { id: "auto-refresh", type: "new", title: "Refreshes by itself",
+        text: "Settings → App → Refresh by itself: every 15 or 30 minutes or every hour while the app is open (30 minutes at the start), or off. It also refreshes right after you stop playing a game, so \"Since last time\" is ready when you look." },
+      { id: "backup", type: "new", title: "Backup and restore",
+        text: "Settings → Your data → Save a backup puts your goals, game times, hidden games, plan choices and look in one file in Documents. Restore it on a new PC, or when something went wrong. Your Steam key is not in it." },
+      { id: "offline", type: "new", title: "Works without internet",
+        text: "No internet? The app opens with your saved data and a small \"Offline\" note, instead of error messages. When the internet is back, it loads new achievements by itself." },
+      { id: "key-bar", type: "new", title: "A clear message when your key stops working",
+        text: "If Steam stops accepting your key (for example after you made a new one), a bar at the top says so, with an \"Add a new key\" button." },
+      { id: "key-guide", type: "new", title: "Easier first start",
+        text: "The first screen says right away that a Steam key needs an account that spent $5, has a small picture guide for Steam's key page, and a Paste key button that takes the key you just copied." },
+      { id: "idea-board", type: "new", title: "Vote on ideas",
+        text: "Ideas from Help & feedback now go to the idea board on GitHub, where everyone can vote for them. \"Vote on ideas\" in Help & feedback opens it.",
+        tour: { target: "#btnHelp" } },
+      { id: "news", type: "new", title: "News from the maker",
+        text: "Sometimes a bar at the top tells you something important, like \"Steam is slow today\". Close it with the ✕. If a part of the app breaks, it can be paused for a while, with the reason. This news is a file on GitHub: the app only reads it, nothing is sent." },
+      { id: "error-log", type: "new", title: "Error log for bug reports",
+        text: "Error messages are kept in a small file on your computer. When you write a bug report, you can add the newest ones (you see them first). Nothing is sent by itself." },
+      { id: "creator-bell", type: "new", only: "admin", title: "Bell for new reports",
+        text: "The bell at the top counts new GitHub issues since you last clicked it. Click it to open them on GitHub." },
+      // ---------- Better ----------
+      { id: "key-safe", type: "better", title: "Your Steam key is kept safer",
+        text: "The key now lives in Windows' Credential Manager (Windows locks it to your user account) instead of a plain file. It moves there by itself." },
+      // ---------- Known problems ----------
+      { id: "friends-times-few", type: "problem", title: "Friends' times are not everywhere yet",
+        text: "To not ask Steam for all your friends' achievements, friends' times only show for games whose window you opened (that loads your friends' progress for that game)." },
+      { id: "guesses-rough", type: "problem", title: "Guesses can be off",
+        text: "The last achievements often take longer than the first ones, and some games have grind. If you know better, type your own time: it always wins." },
+    ],
+  },
+  {
     version: "0.5.0-beta.6",
     date: "2026-12-18",
     title: "Runs fully on your computer",

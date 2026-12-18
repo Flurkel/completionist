@@ -12,6 +12,13 @@ use std::thread::sleep;
 use std::time::Duration;
 
 const API: &str = "https://api.steampowered.com";
+
+/// Every error about a key Steam doesn't accept (anymore) starts like this: the window then
+/// shows the "Add a new key" bar.
+pub const KEY_REFUSED: &str = "Steam doesn't accept your API key";
+/// Every error about no internet (or Steam can't be reached) starts like this: the window then
+/// shows "Offline" and keeps the saved data.
+pub const NO_INTERNET: &str = "Could not reach Steam";
 const ACHIEVEMENT_ICONS: &str = "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps";
 
 pub struct Steam {
@@ -148,7 +155,7 @@ impl Steam {
                     sleep(wait);
                     wait *= 2;
                 }
-                Err(e) => return Err(format!("Could not reach Steam: {}", e.without_url())),
+                Err(e) => return Err(format!("{NO_INTERNET}: {}", e.without_url())),
             }
         }
     }
@@ -157,11 +164,18 @@ impl Steam {
         let (status, body) = self.get(path, params)?;
         serde_json::from_str(&body).map_err(|_| {
             if status == StatusCode::FORBIDDEN || status == StatusCode::UNAUTHORIZED {
-                format!("Steam refused to give {what} ({status}). Check that your Steam API key is correct.")
+                format!("{KEY_REFUSED} ({status}, while loading {what}). Add a new key in Settings → App.")
             } else {
                 format!("Steam gave an unexpected answer for {what} ({status}).")
             }
         })
+    }
+
+    /// The game the player is in right now ("" = not playing, or the profile is private).
+    /// One small request: the window asks every few minutes, to refresh right after playing.
+    pub fn now_playing(&self, steam_id: &str) -> Result<String, String> {
+        let player = self.player_summaries(&[steam_id.to_string()])?.into_iter().next();
+        Ok(player.and_then(|p| p.gameextrainfo.or(p.gameid)).unwrap_or_default())
     }
 
     /// Turns a custom profile name, a profile URL, or a SteamID64 into a SteamID64.
@@ -605,6 +619,9 @@ pub struct Player {
     /// The game they are playing right now (only for public profiles).
     #[serde(default)]
     pub gameextrainfo: Option<String>,
+    /// The app id of that game (also for games Steam has no name for).
+    #[serde(default)]
+    pub gameid: Option<String>,
     /// Unix seconds when they were last online.
     #[serde(default)]
     pub lastlogoff: Option<u64>,

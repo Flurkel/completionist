@@ -1,9 +1,12 @@
 //! The data we keep on disk. The app uses the user's app data folder
 //! (under %APPDATA%); the command-line tool uses `data/`.
-//! - `settings.json`: Steam account + API key (private to this computer user)
+//! - `settings.json`: Steam account + settings. The app keeps the API key in Windows'
+//!   Credential Manager (`use_key_vault`); the command-line tool keeps it here.
 //! - `library.json`: your games and achievements (a copy of what Steam told us)
 //! - `game_lengths.json`: how many hours each game takes to 100% (you fill this in)
+//! - `errors.log`: the newest error messages, for bug reports (never sent by itself)
 
+use crate::win;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -15,6 +18,11 @@ static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// Call once at startup to choose where data is saved. Default: `data/`.
 pub fn set_data_dir(dir: PathBuf) {
     let _ = DATA_DIR.set(dir);
+}
+
+/// True once `set_data_dir` was called (the app); the crash hook only logs after that.
+pub fn has_data_dir() -> bool {
+    DATA_DIR.get().is_some()
 }
 
 /// The folder with all data files.
@@ -393,16 +401,181 @@ impl PlayTime {
     }
 }
 
+/// The name of the Steam key in Windows' Credential Manager.
+const KEY_VAULT_NAME: &str = "Completionist/steam-api-key";
+static KEY_VAULT: OnceLock<bool> = OnceLock::new();
+
+/// The app (not the command-line tool) keeps the Steam key in Windows' Credential Manager
+/// instead of settings.json. Call once at startup.
+pub fn use_key_vault() {
+    let _ = KEY_VAULT.set(true);
+}
+
+fn key_vault_on() -> bool {
+    cfg!(windows) && KEY_VAULT.get().copied().unwrap_or(false)
+}
+
 pub fn load_settings() -> Result<Settings, String> {
-    Ok(read_json("settings.json")?.unwrap_or_default())
+    let mut settings: Settings = read_json("settings.json")?.unwrap_or_default();
+    if key_vault_on() {
+        if settings.api_key.is_empty() {
+            settings.api_key = win::vault::read(KEY_VAULT_NAME).unwrap_or_default();
+        } else if win::vault::write(KEY_VAULT_NAME, &settings.api_key).is_ok() {
+            // A key from an older version, still in the plain file: it is in the safe now.
+            let key = std::mem::take(&mut settings.api_key);
+            write_json("settings.json", &settings)?;
+            settings.api_key = key;
+        }
+    }
+    Ok(settings)
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
+    if key_vault_on() {
+        let mut plain = settings.clone();
+        if settings.api_key.is_empty() {
+            win::vault::delete(KEY_VAULT_NAME);
+        } else if win::vault::write(KEY_VAULT_NAME, &settings.api_key).is_ok() {
+            plain.api_key.clear();
+        }
+        return write_json("settings.json", &plain);
+    }
     write_json("settings.json", settings)
 }
 
 pub fn delete_settings() -> Result<(), String> {
+    if key_vault_on() {
+        win::vault::delete(KEY_VAULT_NAME);
+    }
     remove_file("settings.json")
+}
+
+// ---------- Error log (errors.log): only on this computer ----------
+// There are no automatic error reports: players can add this log to a bug report themselves.
+
+const LOG_FILE: &str = "errors.log";
+const LOG_MAX_BYTES: usize = 64 * 1024;
+
+/// Removes what could say who you are: Steam keys, SteamIDs and the Windows user name.
+pub fn scrub(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if run.len() == 32 && run.chars().all(|c| c.is_ascii_hexdigit()) {
+            out.push_str("[key]");
+        } else if run.len() == 17 && run.starts_with("7656119") && run.chars().all(|c| c.is_ascii_digit()) {
+            out.push_str("[SteamID]");
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    if let Ok(user) = std::env::var("USERNAME")
+        && user.len() > 1
+    {
+        out = out.replace(&format!("\\{user}\\"), "\\[user]\\").replace(&format!("/{user}/"), "/[user]/");
+    }
+    out
+}
+
+/// Adds one line (time + message) to the error log. Old lines go when it gets big.
+pub fn log_error(message: &str, now: u64) -> Result<(), String> {
+    let line: String = scrub(message).replace(['\r', '\n'], " ").chars().take(600).collect();
+    if line.trim().is_empty() {
+        return Ok(());
+    }
+    fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
+    let path = data_file(LOG_FILE);
+    let mut text = fs::read_to_string(&path).unwrap_or_default();
+    if text.len() > LOG_MAX_BYTES {
+        let cut = text.len() - LOG_MAX_BYTES / 2;
+        let from = text[cut..].find('\n').map_or(text.len(), |i| cut + i + 1);
+        text = text[from..].to_string();
+    }
+    let (y, m, d) = crate::text::civil_from_days((now / 86_400) as i64);
+    let secs = now % 86_400;
+    text.push_str(&format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC  {line}\n", secs / 3600, secs % 3600 / 60));
+    fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+/// The newest lines of the error log (oldest first).
+pub fn error_log(lines: usize) -> Vec<String> {
+    let text = fs::read_to_string(data_file(LOG_FILE)).unwrap_or_default();
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    all[all.len().saturating_sub(lines)..].iter().map(|l| l.to_string()).collect()
+}
+
+// ---------- Backup: your own choices in one file (no Steam key, no Steam data) ----------
+
+/// Everything the player made themselves: goals, hidden games, impossible achievements, plan
+/// choices, game times, hours per day, the update channel and the look of the app.
+#[derive(Serialize, Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Backup {
+    /// Always "Completionist backup": so we never load a random file.
+    pub kind: String,
+    pub made: u64,
+    #[serde(default)]
+    pub app_version: String,
+    #[serde(default)]
+    pub choices: Choices,
+    #[serde(default)]
+    pub lengths: Lengths,
+    #[serde(default)]
+    pub play_time: PlayTime,
+    #[serde(default)]
+    pub channel: String,
+    /// The window's look settings (themes, colors), as the window saved them.
+    #[serde(default)]
+    pub look: serde_json::Value,
+}
+
+pub const BACKUP_KIND: &str = "Completionist backup";
+
+pub fn make_backup(look: serde_json::Value, app_version: &str, now: u64) -> Result<Backup, String> {
+    let settings = load_settings()?;
+    Ok(Backup {
+        kind: BACKUP_KIND.into(),
+        made: now,
+        app_version: app_version.into(),
+        choices: load_choices()?,
+        lengths: load_lengths()?,
+        play_time: settings.play_time,
+        channel: settings.channel,
+        look,
+    })
+}
+
+/// Reads a backup file's text (refuses anything else).
+pub fn read_backup(text: &str) -> Result<Backup, String> {
+    let backup: Backup = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| "This is not a Completionist backup file.".to_string())?;
+    if backup.kind != BACKUP_KIND {
+        return Err("This is not a Completionist backup file.".into());
+    }
+    if !backup.play_time.is_valid() || backup.lengths.values().any(|l| !l.hours.is_finite() || l.hours < 0.0) {
+        return Err("This backup file is broken.".into());
+    }
+    Ok(backup)
+}
+
+/// Puts a backup's choices, game times and settings back (replacing what is there now).
+pub fn restore_backup(backup: &Backup) -> Result<(), String> {
+    save_choices(&backup.choices)?;
+    save_lengths(&backup.lengths)?;
+    let mut settings = load_settings()?;
+    settings.play_time = backup.play_time;
+    settings.channel = if backup.channel == "beta" { backup.channel.clone() } else { String::new() };
+    save_settings(&settings)
 }
 
 /// How long a game takes to 100%, as the player typed it in.
@@ -451,6 +624,27 @@ mod tests {
         assert!(!text.contains("server_token") && !text.contains("eyJ") && !text.contains("server_role"));
         assert!(s.wants_beta());
         assert_ne!(s.terms_accepted, TERMS_VERSION, "the new privacy text is shown once");
+    }
+
+    #[test]
+    fn scrub_hides_keys_and_ids() {
+        let text = scrub("key=0123456789ABCDEF0123456789abcdef&steamid=76561198000000001 at 12345678");
+        assert_eq!(text, "key=[key]&steamid=[SteamID] at 12345678");
+    }
+
+    #[test]
+    fn backups_are_checked() {
+        assert!(read_backup("{\"hello\": 1}").is_err());
+        assert!(read_backup("not json").is_err());
+        let ok = format!(
+            r#"{{"kind":"{BACKUP_KIND}","made":1,"choices":{{"hidden":[10]}},"lengths":{{"10":{{"name":"A","hours":4.5}}}},"playTime":{{"weekday":1.0,"weekend":2.0}},"channel":"beta","look":{{"theme":"light"}}}}"#
+        );
+        let b = read_backup(&ok).unwrap();
+        assert!(b.choices.hidden.contains(&10));
+        assert_eq!(b.lengths[&10].hours, 4.5);
+        assert_eq!(b.look["theme"], "light");
+        let bad = ok.replace("\"weekday\":1.0", "\"weekday\":99.0");
+        assert!(read_backup(&bad).is_err(), "more than 24 hours a day");
     }
 
     #[test]

@@ -176,6 +176,16 @@
           </div>
           <span class="muted small" id="setChannelText"></span>
         </div>
+        <div class="set-auto">
+          <div><b>Refresh by itself</b> <span class="muted small">— loads new achievements while the app is open</span></div>
+          <div class="seg" id="setAuto" role="radiogroup" aria-label="Refresh by itself">
+            <button type="button" data-min="0" role="radio">Off</button>
+            <button type="button" data-min="15" role="radio">Every 15 min</button>
+            <button type="button" data-min="30" role="radio">Every 30 min</button>
+            <button type="button" data-min="60" role="radio">Every hour</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="setAfterPlay"> <span>Also right after you stop playing a game <span class="muted small">— Steam tells the app what you play</span></span></label>
+        </div>
         <div class="set-steam">
           <div><b>Steam API key</b> <span class="muted small" id="setSteamText"></span></div>
           <div class="row">
@@ -191,11 +201,16 @@
         <h3>Your data</h3>
         <p class="muted small set-data-text">Everything stays on this computer: your SteamID and key, your games and achievements,
           your friends' public game data, goals and settings. Completionist has no server, so nothing about you is stored anywhere else.
-          The app only talks to Steam (with your key) and to GitHub (to check for updates).</p>
+          The app only talks to Steam (with your key) and to GitHub (updates and news).</p>
         <div class="row">
-          <button class="btn small" id="setDataFolder">Open my data folder</button>
+          <button class="btn small" id="setBackup">Save a backup</button>
+          <button class="btn small" id="setRestore">Restore a backup…</button>
+          <input type="file" id="setRestoreFile" accept=".json,application/json" hidden>
+          <button class="btn small ghost" id="setDataFolder">Open my data folder</button>
           <button class="link" id="setDataLegal">Privacy &amp; terms</button>
         </div>
+        <div class="muted small" id="setBackupMsg">A backup keeps your goals, game times, hidden games, plan choices and look in one file,
+          for a new PC or if something goes wrong. Your Steam key is not in it.</div>
       </section>
     </div>
     <div class="set-foot">
@@ -320,12 +335,60 @@
     img.src = url;
   }
 
-  function open() {
+  /** `section` "key": scrolls to the Steam API key and puts the cursor there. */
+  function open(section) {
     if (!dlg) return;
     bgMessage = { text: "", error: false };
     render();
+    renderAuto();
     loadAppInfo();
     if (!dlg.open) dlg.showModal();
+    if (section === "key") setTimeout(() => { $("setKey").scrollIntoView({ block: "center" }); $("setKey").focus(); }, 50);
+  }
+
+  // ---------- Refresh by itself (app.js reads these two from localStorage) ----------
+  const AUTO_KEY = "completionist.autoRefresh", AFTER_KEY = "completionist.refreshAfterPlay";
+  function renderAuto() {
+    let min = "30", after = true;
+    try { min = localStorage.getItem(AUTO_KEY) ?? "30"; after = localStorage.getItem(AFTER_KEY) !== "off"; } catch { }
+    $("setAuto").querySelectorAll("button").forEach(b => {
+      const on = b.dataset.min === min;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", String(on));
+    });
+    $("setAfterPlay").checked = after;
+  }
+  function setAuto(min) {
+    try { localStorage.setItem(AUTO_KEY, min); } catch { }
+    renderAuto();
+  }
+
+  // ---------- Backup and restore ----------
+  function setBackupMsg(text, error = false) {
+    $("setBackupMsg").textContent = text;
+    $("setBackupMsg").classList.toggle("error", error);
+  }
+  async function onBackup() {
+    try {
+      const path = await tauri.core.invoke("save_backup", { look: { ...look, gameArt: "" } });
+      setBackupMsg(`Saved: ${path}. Keep it somewhere safe, like a USB stick or a cloud folder.`);
+    } catch (err) {
+      setBackupMsg(String(err), true);
+    }
+  }
+  async function onRestoreFile(file) {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { setBackupMsg("This file is too big to be a Completionist backup.", true); return; }
+    if (!confirm("Restore this backup? It replaces your goals, game times, hidden games and plan choices with the ones in the file.")) return;
+    try {
+      const text = await file.text();
+      const r = await tauri.core.invoke("restore_backup", { text });
+      if (r.look && typeof r.look === "object") update({ ...clean(r.look), gameArt: look.gameArt });
+      if (r.dashboard && typeof setData === "function") setData(r.dashboard);
+      setBackupMsg("Restored. Your goals, game times and choices are back.");
+    } catch (err) {
+      setBackupMsg(String(err), true);
+    }
   }
 
   // ---------- "App" section: start with Windows + updates (these live in Rust, not localStorage) ----------
@@ -355,7 +418,7 @@
     try {
       const s = await tauri.core.invoke("get_setup");
       $("setSteamText").textContent = s.hasKey
-        ? "— saved on this computer. Your computer talks to Steam directly with it."
+        ? "— kept safe in Windows' Credential Manager. Your computer talks to Steam directly with it."
         : "— not added yet. The app needs it to load your games.";
       $("setKey").placeholder = s.hasKey ? "Paste a new key to replace yours" : "Paste your Steam API key";
     } catch { }
@@ -442,6 +505,9 @@
       $("setKey").value = "";
       setKeyMsg(`Saved. Steam knows you as ${name}.`);
       loadSteamInfo();
+      // The "key broken" bar was showing: load again with the new key.
+      const bar = document.getElementById("keyBar");
+      if (bar && !bar.hidden) { bar.hidden = true; if (typeof runSync === "function") runSync(false, false); }
     } catch (err) {
       setKeyMsg(String(err), true);
     }
@@ -515,6 +581,11 @@
     $("setKeySave").addEventListener("click", onSaveKey);
     $("setKey").addEventListener("keydown", e => { if (e.key === "Enter") onSaveKey(); });
     $("setDataFolder").addEventListener("click", () => tauri && tauri.core.invoke("open_data_folder").catch(() => { }));
+    $("setAuto").querySelectorAll("button").forEach(b => b.addEventListener("click", () => setAuto(b.dataset.min)));
+    $("setAfterPlay").addEventListener("change", e => { try { localStorage.setItem(AFTER_KEY, e.target.checked ? "on" : "off"); } catch { } });
+    $("setBackup").addEventListener("click", onBackup);
+    $("setRestore").addEventListener("click", () => $("setRestoreFile").click());
+    $("setRestoreFile").addEventListener("change", e => { onRestoreFile(e.target.files[0]); e.target.value = ""; });
     $("setDataLegal").addEventListener("click", () => { dlg.close(); if (window.Legal) window.Legal.open("privacy"); });
     $("setKeyPage").addEventListener("click", () => tauri && tauri.core.invoke("open_key_page").catch(() => { }));
     $("setReset").addEventListener("click", () => {

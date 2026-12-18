@@ -1,0 +1,5 @@
+{
+  "_help": "News from the maker, read by the app (Completionist 0.5.0-beta.7 and newer). Edit this file on GitHub and commit: the app shows it within a few hours. messages: bars at the top of the app (id must be new for every message; style: info or warn; until: last day it shows, YYYY-MM-DD; betaOnly: true = only beta versions). off: pause a part that broke, with the reason players see. Parts: friends, together, discover, plan, celebrate. Example message: {\"id\": \"steam-slow-1\", \"text\": \"Steam is slow today: loading can take longer.\", \"style\": \"warn\", \"until\": \"2026-12-31\"}. Example off: {\"friends\": \"Steam's friends list is broken right now.\"}",
+  "messages": [],
+  "off": {}
+}

@@ -63,16 +63,22 @@ pub const PASTE_HINT: &str = "Completionist copied your text, because it is too 
      Click in this box, press Ctrl+A and then Ctrl+V to paste it here.";
 
 /// The address of a new GitHub issue with this title and text filled in (Help & feedback,
-/// tester feedback). The player checks it in the browser and presses "Submit" there:
-/// nothing is sent by the app itself. `None` when the address would be longer than `MAX_URL`.
-pub fn new_issue_url(title: &str, body: &str) -> Result<Option<String>, String> {
+/// tester feedback), or with `idea` a new discussion in the "Ideas" category (where players
+/// can vote). The player checks it in the browser and presses "Submit" there: nothing is
+/// sent by the app itself. `None` when the address would be longer than `MAX_URL`.
+pub fn new_issue_url(title: &str, body: &str, idea: bool) -> Result<Option<String>, String> {
     let title: String = title.trim().chars().take(200).collect();
     let body = body.trim();
-    let mut pairs = vec![("title", title.as_str())];
+    let mut pairs = vec![];
+    if idea {
+        pairs.push(("category", "ideas"));
+    }
+    pairs.push(("title", title.as_str()));
     if !body.is_empty() {
         pairs.push(("body", body));
     }
-    let url = reqwest::Url::parse_with_params(&format!("https://github.com/{REPO}/issues/new"), &pairs)
+    let page = if idea { "discussions/new" } else { "issues/new" };
+    let url = reqwest::Url::parse_with_params(&format!("https://github.com/{REPO}/{page}"), &pairs)
         .map_err(|e| e.to_string())?;
     Ok((url.as_str().len() <= MAX_URL).then(|| url.to_string()))
 }
@@ -230,6 +236,96 @@ pub fn no_versions_yet(beta: bool) -> bool {
     releases().is_ok_and(|list| pick_newest(&list, beta).is_none())
 }
 
+/// A GET to GitHub's public API (no account: GitHub allows 60 of these an hour per computer).
+fn github_api<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
+    http()?
+        .get(format!("https://api.github.com/repos/{REPO}{path}"))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| format!("Could not reach GitHub: {}", e.without_url()))?
+        .json()
+        .map_err(|e| format!("GitHub gave an unexpected answer: {}", e.without_url()))
+}
+
+/// Are GitHub Discussions on for the project? Then ideas go there (with votes), not to issues.
+pub fn discussions_on() -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Repo {
+        #[serde(default)]
+        has_discussions: bool,
+    }
+    Ok(github_api::<Repo>("")?.has_discussions)
+}
+
+/// An open issue on GitHub (a bug report, idea, question or tester feedback).
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// The newest open issues (no pull requests), for the creator's bell.
+pub fn open_issues() -> Result<Vec<Issue>, String> {
+    #[derive(Deserialize)]
+    struct Raw {
+        number: u64,
+        title: String,
+        #[serde(default)]
+        created_at: String,
+        #[serde(default)]
+        pull_request: Option<serde_json::Value>,
+    }
+    let list: Vec<Raw> = github_api("/issues?state=open&sort=created&direction=desc&per_page=50")?;
+    Ok(list
+        .into_iter()
+        .filter(|r| r.pull_request.is_none())
+        .map(|r| Issue { number: r.number, title: r.title, created_at: r.created_at })
+        .collect())
+}
+
+/// News from the maker: `notice.json` in the GitHub project (main branch). Messages show as a
+/// bar at the top of the app; `off` pauses a part of the app that broke (with the reason).
+/// It is only read: nothing is sent. Anything odd in the file is left out.
+pub fn notice() -> Result<serde_json::Value, String> {
+    const PARTS: [&str; 5] = ["friends", "together", "discover", "plan", "celebrate"];
+    let url = format!("https://raw.githubusercontent.com/{REPO}/main/notice.json");
+    let raw: serde_json::Value = http()?
+        .get(url)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| format!("Could not reach GitHub: {}", e.without_url()))?
+        .json()
+        .map_err(|_| "notice.json on GitHub is broken.".to_string())?;
+    let text = |v: &serde_json::Value, max: usize| -> Option<String> {
+        v.as_str().map(|s| s.trim().chars().take(max).collect::<String>()).filter(|s| !s.is_empty())
+    };
+    let messages: Vec<serde_json::Value> = raw["messages"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .take(5)
+                .filter_map(|m| {
+                    Some(serde_json::json!({
+                        "id": text(&m["id"], 60)?,
+                        "text": text(&m["text"], 300)?,
+                        "warn": m["style"].as_str() == Some("warn"),
+                        "betaOnly": m["betaOnly"].as_bool().unwrap_or(false),
+                        "until": text(&m["until"], 10).unwrap_or_default(),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let off: serde_json::Map<String, serde_json::Value> = PARTS
+        .iter()
+        .filter_map(|part| text(&raw["off"][*part], 300).map(|why| (part.to_string(), why.into())))
+        .collect();
+    Ok(serde_json::json!({ "messages": messages, "off": off }))
+}
+
 /// One tester's opinion about one change in the changelog.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -316,7 +412,9 @@ mod tests {
 
     #[test]
     fn issue_links() {
-        let url = new_issue_url("Bug: the plan is wrong", "Line one\nLine two & more #1").unwrap().unwrap();
+        let idea = new_issue_url("Idea: dark mode", "x", true).unwrap().unwrap();
+        assert!(idea.starts_with("https://github.com/Flurkel/completionist/discussions/new?category=ideas&title=Idea"));
+        let url = new_issue_url("Bug: the plan is wrong", "Line one\nLine two & more #1", false).unwrap().unwrap();
         assert!(url.starts_with("https://github.com/Flurkel/completionist/issues/new?title=Bug"));
         let parsed = reqwest::Url::parse(&url).unwrap();
         let pairs: Vec<(String, String)> = parsed.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
@@ -325,9 +423,9 @@ mod tests {
         // Too long for Windows to open (also when every letter becomes several characters in
         // the address): no link; the window copies the text and opens one with the paste hint.
         for text in ["a".repeat(2_000), "é\n".repeat(300)] {
-            assert_eq!(new_issue_url("x", &text).unwrap(), None);
+            assert_eq!(new_issue_url("x", &text, false).unwrap(), None);
         }
-        let hint = new_issue_url(&"Ü".repeat(130), PASTE_HINT).unwrap().unwrap();
+        let hint = new_issue_url(&"Ü".repeat(130), PASTE_HINT, true).unwrap().unwrap();
         assert!(hint.len() <= MAX_URL, "{}", hint.len());
     }
 

@@ -80,6 +80,33 @@ pub fn load() -> Result<FriendsData, String> {
     store::read_data("friends.json")
 }
 
+/// How long friends who got 100% played each game: (middle value in hours, how many friends).
+/// Only from what is already saved (a game's friends load when you open its window): no
+/// extra Steam requests. Their playtime can include playing on after 100%, so it is a top limit.
+pub fn hundred_percent_hours(data: &FriendsData, my_id: &str) -> BTreeMap<u32, (f64, usize)> {
+    let mut times: BTreeMap<u32, Vec<u64>> = BTreeMap::new();
+    if data.owner != my_id {
+        return BTreeMap::new();
+    }
+    for friend in data.friends.iter().filter(|f| !f.private) {
+        for (appid, p) in &friend.progress {
+            let minutes = friend.minutes_in(*appid);
+            if p.total > 0 && p.unlocked >= p.total && minutes >= 30 {
+                times.entry(*appid).or_default().push(minutes);
+            }
+        }
+    }
+    times
+        .into_iter()
+        .map(|(appid, mut list)| {
+            list.sort_unstable();
+            let n = list.len();
+            let middle = if n % 2 == 1 { list[n / 2] as f64 } else { (list[n / 2 - 1] + list[n / 2]) as f64 / 2.0 };
+            (appid, ((middle / 60.0 * 2.0).round() / 2.0, n))
+        })
+        .collect()
+}
+
 fn save(data: &FriendsData) -> Result<(), String> {
     store::write_data("friends.json", data)
 }

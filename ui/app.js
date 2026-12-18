@@ -316,6 +316,13 @@ $("btnSaveKey").onclick = async () => {
   $("btnSaveKey").textContent = "Save key";
 };
 $("apiKey").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSaveKey").click(); });
+// "Paste key": Rust takes only the key from the clipboard (32 letters and numbers), then it is checked.
+$("btnPasteKey").onclick = async () => {
+  try {
+    $("apiKey").value = await call("clipboard_key");
+    $("btnSaveKey").click();
+  } catch { $("apiKey").focus(); }
+};
 $("btnFirstSync").onclick = () => {
   show("loading");
   runSync(false, true);
@@ -334,8 +341,11 @@ listen("sync-event", ({ payload }) => {
   }
 });
 
-async function runSync(full, first) {
+/** `auto`: started by the app itself (Refresh by itself, after playing, back online): no
+ *  error messages then, only the Offline chip or the key bar; errors still go to the error log. */
+async function runSync(full, first, auto = false) {
   if (syncing) return;
+  if (!first && !navigator.onLine) { setOffline(true); if (!auto) toast("No internet right now: you see your saved data. The app loads new achievements when the internet is back.", "error"); return; }
   syncing = true;
   $("btnRefresh").disabled = $("btnRefreshMore").disabled = true;
   $("refreshSplit").classList.add("busy");
@@ -347,10 +357,20 @@ async function runSync(full, first) {
     lastSyncInfo = d.syncInfo;
     setData(d);
     show("main");
+    setOffline(false);
+    $("keyBar").hidden = true;
     if (first) loadSaved();
-    celebrate(first ? null : before, first);
+    // Loaded while the window was minimized or hidden: the cards wait until you look.
+    if (!first && document.hidden) { if (!pendingCelebrate) pendingCelebrate = before; }
+    else celebrate(first ? null : before, first);
   } catch (e) {
-    toast(String(e), "error");
+    const msg = String(e);
+    const offline = msg.includes("Could not reach Steam") || !navigator.onLine;
+    if (offline && !first) setOffline(true);
+    if (msg.includes("Steam doesn't accept your API key") && !first) $("keyBar").hidden = false;
+    if (auto) { if (window.Help) window.Help.noteError(msg); } // quiet: only the error log
+    else if (offline && !first) toast("No internet right now: you see your saved data. The app loads new achievements when the internet is back.", "error");
+    else toast(msg, "error");
     if (first) { renderSetup(); show("setup"); }
   } finally {
     syncing = false;
@@ -375,7 +395,8 @@ function snapshot() {
 }
 
 function celebrate(before, first = false) {
-  if (!D) return;
+  // Paused by the maker (notice.json on GitHub, help.js): no cards for now.
+  if (!D || (document.documentElement.dataset.off || "").split(" ").includes("celebrate")) return;
   const L = D.level || { level: 0, xp: 0 }, P = D.progress, rank = rankOf(Math.max(1, L.level));
   if (first) {
     showCelebration({ kicker: [uiIcon("sparkle"), " Welcome"], title: `You're level ${L.level} · ${rank.name}`,
@@ -438,6 +459,50 @@ function updateSyncInfo() {
 }
 setInterval(updateSyncInfo, 60_000);
 $("btnRefresh").onclick = () => runSync(false, false);
+$("btnKeyBar").onclick = () => { if (window.Look) window.Look.open("key"); };
+
+// ---------- Offline: the saved data stays, a small chip says why nothing new loads ----------
+function setOffline(on) { $("offlineChip").hidden = !on; }
+window.addEventListener("offline", () => { if (D) setOffline(true); });
+window.addEventListener("online", () => { if (D && !$("offlineChip").hidden) runSync(false, false, true); });
+
+// ---------- Refresh by itself (Settings → App). Steam calls cost nothing with your own key ----------
+// Every 15/30/60 minutes while the window is open (and when you come back to it after that
+// long), and right after you stop playing a game: Steam says what you play (one small request
+// every 2 minutes). "Since last time" cards wait until you look at the window.
+let pendingCelebrate = null;
+let lastPlaying = "";
+let lastAutoTry = 0; // a failed try (Steam down) waits the same time as a good refresh
+function autoMinutes() {
+  let v = 30;
+  try { v = parseInt(localStorage.getItem("completionist.autoRefresh") ?? "30", 10); } catch { }
+  return [0, 15, 30, 60].includes(v) ? v : 30;
+}
+function refreshAfterPlay() {
+  try { return localStorage.getItem("completionist.refreshAfterPlay") !== "off"; } catch { return true; }
+}
+function autoTick() {
+  // Not while Steam refuses the key (the bar asks for a new one) or the window is hidden.
+  if (!D || syncing || !setup.hasKey || $("main").classList.contains("hidden") || !$("keyBar").hidden) return;
+  const min = autoMinutes(), now = Date.now() / 1000;
+  if (min && !document.hidden && now - Math.max(D.syncedAt, lastAutoTry) >= min * 60) {
+    lastAutoTry = now;
+    runSync(false, false, true);
+  }
+}
+setInterval(autoTick, 60_000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (pendingCelebrate && D) { const before = pendingCelebrate; pendingCelebrate = null; celebrate(before); }
+  autoTick();
+});
+setInterval(async () => {
+  if (!D || !setup.hasKey || !refreshAfterPlay() || !navigator.onLine) return;
+  let now = "";
+  try { now = await invoke("now_playing"); } catch { return; }
+  if (lastPlaying && !now) runSync(false, false, true);
+  lastPlaying = now;
+}, 120_000);
 
 // ---------- Data ----------
 function setData(d) {
@@ -1079,7 +1144,7 @@ function renderPlan() {
   // Games nobody has a time for: they can't be planned until someone adds one.
   const noLength = games(D.noLength);
   $("noLengthBox").hidden = !noLength.length;
-  $("noLengthNote").textContent = "No time yet, so these can't be planned. Know how long 100% takes, or have a good guess? Type the hours.";
+  $("noLengthNote").textContent = "No time yet, so these can't be planned. Games you played a bit get a guess by themselves. Know how long 100% takes? Click the hours, or type them.";
   const nl = planUi.noLengthAll ? noLength : noLength.slice(0, NO_LENGTH_SHOWN);
   $("noLengthList").replaceChildren(...nl.map(lengthRow),
     ...(noLength.length > NO_LENGTH_SHOWN ? [el("div", { className: "ov-more" }, moreButton(noLength.length, planUi.noLengthAll, () => { planUi.noLengthAll = !planUi.noLengthAll; renderPlan(); }, "games"))] : []));
@@ -1155,7 +1220,7 @@ function planRow(g, day, isFirst) {
     el("div", { className: "info" },
       el("div", { className: "name", title: g.name }, isFirst ? el("span", { className: "first-tag", textContent: "First" }) : null, g.name),
       el("div", { className: "ov-bar" }, bar(g.pct, g.pct >= 0.9 ? "close" : ""), el("span", { className: "v", textContent: `${g.unlocked} / ${g.total}` })),
-      el("div", { className: "meta", textContent: `${left} achievement${left === 1 ? "" : "s"} left · about ${shortH(g.left)} to go` })),
+      el("div", { className: "meta", textContent: `${left} achievement${left === 1 ? "" : "s"} left · about ${shortH(g.left)} to go${g.lengthFrom === "guess" ? " (a guess)" : ""}` })),
     el("div", { className: "plan-right" },
       el("div", { className: "plan-when" }, el("span", { className: "muted small", textContent: "Reaches 100%" }), el("b", { textContent: finishText(day) })),
       el("div", { className: "plan-actions" },
@@ -1163,6 +1228,8 @@ function planRow(g, day, isFirst) {
         el("button", { className: "btn small ghost", textContent: "Not now", onclick: stop(() => setPlanChoice(g, "skip")) }))));
 }
 
+/** One-click times to 100% (Plan's "Games without a time" and the game window's editor). */
+const QUICK_HOURS = [5, 10, 20, 50, 100];
 /** A game without a time: type the hours to 100% and press Enter or Save. */
 function lengthRow(g) {
   const input = el("input", { type: "number", min: "0.5", step: "0.5", placeholder: "hours", "aria-label": `Hours to 100% for ${g.name}` });
@@ -1176,13 +1243,17 @@ function lengthRow(g) {
   };
   input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
   const left = g.total - g.unlocked;
+  const quick = el("div", { className: "quick-hours", role: "group", "aria-label": "Quick picks" },
+    ...QUICK_HOURS.map(h => el("button", { type: "button", className: "qh", textContent: `${h} h`, title: `100% takes about ${h} hours`,
+      onclick: () => { input.value = h; save(); } })));
   return el("div", { className: "len-row" },
     cover(g, "thumb"),
     el("div", { className: "len-info" },
       el("div", { className: "name", textContent: g.name, title: g.name, onclick: () => openGame(g.id) }),
       el("div", { className: "muted small", textContent: `${pct(g.pct)} done · ${left} achievement${left === 1 ? "" : "s"} left` })),
     el("button", { className: "link small", textContent: "Look it up", title: "Search HowLongToBeat for this game", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) }),
-    el("label", { className: "len-input" }, el("span", { className: "muted small", textContent: "100% takes" }), input, el("span", { className: "muted small", textContent: "h" })),
+    quick,
+    el("label", { className: "len-input" }, el("span", { className: "muted small", textContent: "or" }), input, el("span", { className: "muted small", textContent: "h" })),
     el("button", { className: "btn small primary", textContent: "Save", onclick: save }));
 }
 
@@ -1497,22 +1568,27 @@ function difficultyTile(g) {
     why ? el("div", { className: "tile-why", textContent: why.trim() }) : null);
 }
 
-/** "Time to 100%" tile: the hours your plan uses (your own time: Steam doesn't know how long
- *  games take). "Change" opens the editor. */
+/** "Time to 100%" tile: the hours your plan uses. Steam doesn't know how long games take, so
+ *  it is your own time, else what friends who got 100% played, else a guess from your playtime.
+ *  "Change" opens the editor. */
 function timeTile(g) {
-  const source = g.length != null ? "your own time" : "Steam doesn't know: add your guess";
+  const n = g.friendsDone || 0;
+  const source = g.lengthFrom === "own" ? "your own time"
+    : g.lengthFrom === "friends" ? `what ${n} friend${n === 1 ? "" : "s"} who got 100% played`
+    : g.lengthFrom === "guess" ? "a guess from your playtime so far"
+    : "Steam doesn't know: add your guess";
   return el("div", { className: "tile time-tile" },
     el("div", { className: "tile-label" }, uiIcon("clock"), " Time to 100%"),
-    el("div", { className: "tile-big", textContent: g.length != null ? fmtH(g.length) : "Unknown" }),
+    el("div", { className: "tile-big", textContent: g.length != null ? (g.lengthFrom === "own" ? "" : "about ") + fmtH(g.length) : "Unknown" }),
     el("div", { className: "tile-why", textContent: source }),
     el("button", { className: "link small tile-link", type: "button",
-      textContent: gameUi.editTime ? "Close" : g.length != null ? "Details or change" : "Add your time",
+      textContent: gameUi.editTime ? "Close" : g.ownLength != null ? "Change" : "Add your time",
       onclick: () => { gameUi.editTime = !gameUi.editTime; renderGame(g, false); } }));
 }
 
 /** Opened from the time tile: your own hours to 100%. */
 function timeEditor(g) {
-  const own = g.length;
+  const own = g.ownLength;
   const input = el("input", { type: "number", min: "0", step: "0.5", placeholder: "hours", value: own ?? "" });
   const saveLength = async () => {
     const h = parseFloat(input.value || "0");
@@ -1531,6 +1607,13 @@ function timeEditor(g) {
       el("span", { className: "muted", textContent: "Hours to 100%:" }), input,
       el("button", { className: "btn small primary", textContent: "Save", onclick: saveLength }),
       el("button", { className: "link", textContent: "Look up on HowLongToBeat", onclick: () => call("open_length_lookup", { name: g.name }).catch(() => { }) })),
+    el("div", { className: "quick-hours", role: "group", "aria-label": "Quick picks" },
+      ...[
+        g.friendsHours ? [g.friendsHours.hours, `Friends: ${fmtH(g.friendsHours.hours)}`, `What ${g.friendsHours.count} friend${g.friendsHours.count === 1 ? "" : "s"} who got 100% played`] : null,
+        g.guessHours ? [g.guessHours, `Your pace: ${fmtH(g.guessHours)}`, "A guess from your playtime and the achievements you have"] : null,
+        ...QUICK_HOURS.map(h => [h, `${h} h`, `100% takes about ${h} hours`]),
+      ].filter(Boolean).map(([h, label, tip]) => el("button", { type: "button", className: "qh", textContent: label, title: tip,
+        onclick: () => { input.value = h; saveLength(); } }))),
     el("p", { className: "muted small", textContent: "A good guess is fine: your Plan uses it to show when you reach 100%. 0 removes it." }));
 }
 

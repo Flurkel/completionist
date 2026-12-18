@@ -36,6 +36,8 @@
       <span><span data-icon="lock"></span> No password</span>
       <span><span data-icon="shield"></span> Stays on your PC</span>
     </div>
+    <p class="setup-need"><span data-icon="key"></span><span>You need a <b>free Steam API key</b>. Steam only gives one to
+      accounts that have <b>spent at least $5</b> in the Steam store. Step 2 shows how to get it.</span></p>
 
     <div class="step" id="step1">
       <div class="step-num">1</div>
@@ -66,18 +68,43 @@
         <h3>Add your free Steam API key</h3>
         <div id="step2-todo">
           <p class="notice-box key-needed" id="keyNeeded" hidden>Welcome back! Completionist now runs fully on your computer, without a server. To keep loading your achievements, add your own free Steam API key here. Your games, goals and settings are still there.</p>
-          <p class="muted">Steam needs a key so the app can read your achievements. You only do this once.</p>
-          <ol class="howto">
-            <li><button class="link" id="btnKeyPage">Open the Steam key page</button> (it opens in your browser)</li>
-            <li>At <b>Domain Name</b>, type <code>localhost</code></li>
-            <li>Tick the box to agree, then click <b>Register</b></li>
-            <li>Copy the key and paste it here:</li>
-          </ol>
+          <p class="muted">Steam needs a key so the app can read your achievements. You only do this once: it takes a minute.</p>
+          <div class="key-guide">
+            <div class="kg-step">
+              <div class="kg-pic" aria-hidden="true">
+                <div class="kg-bar"><i></i><i></i><i></i><span>steamcommunity.com/dev/apikey</span></div>
+                <div class="kg-page"><b>Register Steam Web API Key</b><span class="kg-line"></span><span class="kg-line short"></span></div>
+              </div>
+              <div class="kg-text"><span class="kg-n">1</span><span><button class="link" id="btnKeyPage">Open the Steam key page</button> in your browser (sign in to Steam if it asks).</span></div>
+            </div>
+            <div class="kg-step">
+              <div class="kg-pic" aria-hidden="true">
+                <div class="kg-page">
+                  <span class="kg-label">Domain Name</span>
+                  <span class="kg-input">localhost</span>
+                  <span class="kg-check"><i>✓</i> I agree to the Terms</span>
+                  <span class="kg-btn">Register</span>
+                </div>
+              </div>
+              <div class="kg-text"><span class="kg-n">2</span><span>Type <code>localhost</code>, tick the box, and click <b>Register</b>.</span></div>
+            </div>
+            <div class="kg-step">
+              <div class="kg-pic" aria-hidden="true">
+                <div class="kg-page">
+                  <span class="kg-label">Your Steam Web API Key</span>
+                  <span class="kg-key">Key: <mark>1A2B3C4D5E6F…</mark></span>
+                  <span class="kg-copy">Ctrl + C</span>
+                </div>
+              </div>
+              <div class="kg-text"><span class="kg-n">3</span><span>Select the key, copy it, then press <b>Paste key</b> below.</span></div>
+            </div>
+          </div>
           <div class="row">
             <input id="apiKey" placeholder="Paste your key here" spellcheck="false" autocomplete="off">
+            <button class="btn primary" id="btnPasteKey" title="Takes the key you just copied">Paste key</button>
             <button class="btn" id="btnSaveKey">Save key</button>
           </div>
-          <p class="muted small">The key is saved only on this computer, and your computer talks to Steam directly with it. Steam gives keys to accounts that have spent at least $5 in the Steam store.</p>
+          <p class="muted small">The key is kept safe in Windows' Credential Manager on this computer, and your computer talks to Steam directly with it. Steam gives keys to accounts that have spent at least $5 in the Steam store.</p>
         </div>
         <p class="done" id="step2-done" hidden>✓ Key saved</p>
       </div>
@@ -153,7 +180,9 @@
       </form>
       <div class="spacer"></div>
       <button class="btn small update-pill" id="updatePill" hidden></button>
+      <span class="offline-chip" id="offlineChip" hidden title="No internet: you see your saved data. The app loads new achievements when the internet is back.">Offline</span>
       <span class="sync-info muted small" id="syncInfo"></span>
+      <button class="btn ghost gear-btn top-icon bell-btn" id="btnBell" hidden title="New reports on GitHub (only you see this)" aria-label="New reports on GitHub"><span data-icon="bell"></span><span class="bell-count" id="bellCount" hidden></span></button>
       <button class="btn ghost gear-btn top-icon" id="btnHelp" title="Help &amp; feedback: report a bug or send an idea" aria-label="Help and feedback"><span data-icon="messageSquare"></span></button>
       <button class="btn ghost gear-btn" id="btnSettings" title="Settings" aria-label="Settings"></button>
       <div class="refresh-split" id="refreshSplit">
@@ -164,6 +193,13 @@
         </div>
       </div>
     </header>
+    <div class="note-bars" id="noteBars">
+      <div class="note-bar warn" id="keyBar" hidden>
+        <span data-icon="key"></span>
+        <span class="note-text">Steam doesn't accept your API key anymore, so nothing new can load. Your saved games are still here.</span>
+        <button class="btn small primary" id="btnKeyBar">Add a new key</button>
+      </div>
+    </div>
 
     <main>
       <!-- OVERVIEW -->
