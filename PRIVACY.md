@@ -34,7 +34,7 @@ uninstall the app and delete that folder.
 The app reads your Steam data with the Steam Web API: your games, playtime, achievements, friends list and public
 profile. With your own API key, your computer asks Steam directly. Without a key, the request goes through the
 Completionist server, which adds its own key and passes Steam's answer back to you. The server does not keep
-Steam's answers (your games and achievements are not saved there). Pictures and store information come straight
+Steam's answers (your games and achievements are not saved there). Pictures, store information and achievement lists (names, icons, how rare they are) come straight
 from Steam. [Steam's own privacy policy](https://store.steampowered.com/privacy_agreement/) applies to Steam.
 
 ## The Completionist server

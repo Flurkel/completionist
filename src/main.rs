@@ -113,6 +113,7 @@ fn main() {
             check_update,
             install_update,
             get_role,
+            github_downloads,
             set_channel,
             save_feedback,
             get_feedback,
@@ -960,6 +961,13 @@ fn current_role() -> Result<(Role, bool, String), String> {
 /// Only testers (and admins) get beta versions, even if the setting says beta.
 fn uses_beta() -> Result<bool, String> {
     Ok(store::load_settings()?.wants_beta() && current_role()?.0 >= Role::Tester)
+}
+
+/// Downloads per version from GitHub's public numbers (admin panel → Overview). Costs the
+/// server nothing: also counts players without a Completionist account.
+#[tauri::command]
+async fn github_downloads() -> Result<Value, String> {
+    background(|| Ok(json!(release::downloads()?))).await
 }
 
 /// Your role and version info, for the admin / beta panel.

@@ -238,6 +238,7 @@
       S.beta.feedback = null;
       loadFeedback(S.beta.version);
     }
+    if (S.sub === "overview") Object.assign(DL, { rows: null, error: "" });
     load(S.sub);
     window.Server.hello();
   };
@@ -270,6 +271,7 @@
       fact("ban", `${num(d.blocked)} blocked`, () => showPlayers("blocked")),
       fact("bug", `${num(A.errorsWeek)} error report${plural(A.errorsWeek)} this week`, () => pick("errors")),
       fact("inbox", `${num(A.openTickets)} open ticket${plural(A.openTickets)}`, () => { S.tk.filter = "open"; pick("tickets"); })));
+    out.push(downloadsPanel());
     return out;
   }
   function kpi(label, value, sub) {
@@ -411,6 +413,41 @@
       })) : el("p", { className: "muted", textContent: "No players in the last 30 days." }),
       rest.length ? el("p", { className: "muted small", textContent: `+ ${rest.length} older version${plural(rest.length)} with ${num(rest.reduce((t, r) => t + (Number(r.players) || 0), 0))} players` }) : null,
       el("p", { className: "muted small", textContent: "Players on versions before 0.5.0-beta.4 don't send their version." }));
+  }
+
+  // ---------- Downloads, from GitHub's public numbers (also players without an account) ----------
+  const DL = { rows: null, busy: false, error: "" };
+  async function loadDownloads() {
+    if (DL.busy) return;
+    DL.busy = true;
+    DL.error = "";
+    try { DL.rows = await invoke("github_downloads"); } catch (e) { DL.error = String(e); }
+    DL.busy = false;
+    if (visible() && S.sub === "overview") draw();
+  }
+  function downloadsPanel() {
+    if (!DL.rows && !DL.error) loadDownloads();
+    const head = el("div", { className: "panel-head" }, el("h3", { textContent: "Downloads" }),
+      el("span", { className: "muted small", textContent: "from GitHub: everybody, also players without an account" }));
+    if (!DL.rows) {
+      return el("div", { className: "panel" }, head, el("p", { className: "muted",
+        textContent: DL.error ? `GitHub did not answer (${DL.error}).` : "Asking GitHub…" }));
+    }
+    const sum = key => DL.rows.reduce((t, r) => t + (Number(r[key]) || 0), 0);
+    const shown = DL.rows.slice(0, 8);
+    return el("div", { className: "panel" }, head,
+      el("div", { className: "kpis small-kpis" },
+        kpi("Installer downloads", sum("installers"), "new installs + automatic updates, all versions"),
+        kpi("App starts", sum("checks"), "each start checks for an update once")),
+      el("div", { className: "table-scroll" }, el("table", { className: "admin-table compact" },
+        el("thead", {}, el("tr", {}, ...["Version", "Out since", "Installer downloads", "App starts"].map((h, i) =>
+          el("th", { className: i >= 2 ? "num" : "", textContent: h })))),
+        el("tbody", {}, ...shown.map(r => el("tr", {},
+          el("td", {}, r.version, betaChip(r.version)),
+          el("td", { textContent: r.published ? longDay(r.published.slice(0, 10)) : "" }),
+          el("td", { className: "num", textContent: num(Number(r.installers) || 0) }),
+          el("td", { className: "num", textContent: num(Number(r.checks) || 0) })))))),
+      el("p", { className: "muted small", textContent: "App starts are counted on the version that was newest at that moment (per channel), so they show how much the app is used, not who uses which version. GitHub counts every download, also repeats by the same person." }));
   }
 
   function usagePanel(u, L) {

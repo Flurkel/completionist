@@ -235,6 +235,27 @@ fn server_test() -> Result<(), String> {
         }
     }
 
+    // Batches: 30 games' achievements in 2 server requests instead of 30.
+    let played: Vec<u32> =
+        games.iter().filter(|g| g.has_community_visible_stats && g.playtime_forever > 0).take(30).map(|g| g.appid).collect();
+    let pairs: Vec<(&str, u32)> = played.iter().map(|&a| (steam_id.as_str(), a)).collect();
+    steam.prefetch_player_achievements(&pairs);
+    let ahead = steam.asked_ahead();
+    let mut loaded = 0;
+    for &appid in &played {
+        if matches!(steam.player_achievements(&steam_id, appid), Ok(steam::PlayerAchievements::List(_))) {
+            loaded += 1;
+        }
+    }
+    println!(
+        "   Batches: {ahead} of {} answers came in {} server requests; {loaded} games with achievements read.",
+        played.len(),
+        played.len().div_ceil(steam::BATCH)
+    );
+    if ahead < played.len() {
+        println!("   NOTE: not every answer came from a batch (the rest was asked one by one).");
+    }
+
     let top: Vec<u32> = games.iter().take(40).map(|g| g.appid).collect();
     let answer = server::lengths(&token, &top, &Default::default(), &[])?;
     let igdb = answer.games.values().filter(|t| t.igdb.is_some()).count();

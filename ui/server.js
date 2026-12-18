@@ -1,8 +1,8 @@
 "use strict";
 // Completionist — the Completionist server, as the window sees it.
 //  - hello(): your role, the switches, messages from the team and new replies to your tickets.
-//    Asked when the app starts, when you come back to the window, and every 10 minutes (3 for
-//    admins) but only while you use the window (minimized or idle for 15 minutes: no calls).
+//    Asked when the app starts, when you come back to the window, and while you use it every
+//    15 minutes (3 for admins, 60 without a server account); minimized or idle: no calls.
 //  - feature(key): parts of the app the team can turn off without an update (unknown keys = on).
 //  - Messages from the team as bars under the top bar, the badge on the Help button, the admin bell.
 //  - Error reports, only when you turned them on (Settings → App): errors in this window, crashes
@@ -14,7 +14,13 @@
 (function () {
   const ERRORS_KEY = "completionist.errorReports";   // "on" = send error reports
   const CLOSED_KEY = "completionist.closedMessages"; // ids of team messages you closed
-  const EVERY = 10 * 60_000, EVERY_ADMIN = 3 * 60_000;
+  // How often to ask while you use the window, and how long after the last answer coming back
+  // to the window asks again. Without a server account only switches and team messages come
+  // back, so rarely: those players can be very many, and every question is a server call.
+  const MIN = 60_000;
+  const pace = () => isAdmin() ? { every: 3 * MIN, back: 2 * MIN }
+    : live.connected ? { every: 15 * MIN, back: 5 * MIN }
+    : { every: 60 * MIN, back: 30 * MIN };
 
   /** What the server said last. */
   const live = {
@@ -76,7 +82,7 @@
   const inUse = () => !document.hidden && (document.hasFocus() || Date.now() - lastUsed < IDLE_AFTER);
   function schedule() {
     clearTimeout(timer);
-    if (started) timer = setTimeout(() => (inUse() ? hello() : schedule()), isAdmin() ? EVERY_ADMIN : EVERY);
+    if (started) timer = setTimeout(() => (inUse() ? hello() : schedule()), pace().every);
   }
 
   async function start() {
@@ -101,7 +107,7 @@
   const comeBack = () => {
     if (document.hidden) return;
     lastUsed = Date.now();
-    if (started && !asking && Date.now() - live.at > 2 * 60_000) hello();
+    if (started && !asking && Date.now() - live.at > pace().back) hello();
   };
   window.addEventListener("focus", comeBack);
   document.addEventListener("visibilitychange", comeBack);

@@ -6,10 +6,17 @@ use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::Duration;
 
 const API: &str = "https://api.steampowered.com";
+const ACHIEVEMENT_ICONS: &str = "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps";
+
+/// How many Steam requests go in one server request (the server's `steam` function).
+pub const BATCH: usize = 25;
+
+type Answer = Result<(StatusCode, String), String>;
 
 pub struct Steam {
     http: Client,
@@ -17,13 +24,55 @@ pub struct Steam {
     key: String,
     /// The Completionist server and your sign-in token: the server adds its own key.
     server: Option<(String, String)>,
+    /// Answers asked ahead in big server requests (`prefetch`), used once by `get`.
+    ahead: Mutex<HashMap<String, Answer>>,
 }
 
-/// Steam calls that work without any key: these never go through the server.
-const NO_KEY_NEEDED: [&str; 2] = [
+/// Steam calls that work without any key: these never go through the server, so they
+/// cost the server nothing (and work the same with your own key).
+const NO_KEY_NEEDED: [&str; 5] = [
     "/IStoreBrowseService/GetItems/v1/",
     "/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
+    "/IPlayerService/GetGameAchievements/v1/",
+    "/IStoreQueryService/Query/v1/",
+    "/IStoreService/GetTagList/v1/",
 ];
+
+const PLAYER_ACHIEVEMENTS: &str = "/ISteamUserStats/GetPlayerAchievements/v1/";
+const OWNED_GAMES: &str = "/IPlayerService/GetOwnedGames/v1/";
+
+/// One achievement of a game, from Steam's public list (no key needed): names, icons and
+/// how many players have it.
+#[derive(Debug, Clone, Default)]
+pub struct GameAchievement {
+    pub name: String,
+    pub description: String,
+    pub icon: String,
+    pub icon_gray: String,
+    pub percent: Option<f64>,
+}
+
+/// The same text for the same request, so an answer asked ahead can be found again.
+fn ahead_key(path: &str, params: &[(&str, &str)]) -> String {
+    let mut key = path.to_string();
+    for (k, v) in params {
+        key.push('&');
+        key.push_str(k);
+        key.push('=');
+        key.push_str(v);
+    }
+    key
+}
+
+/// A percent from Steam: sometimes a number, sometimes text.
+fn percent(value: &serde_json::Value) -> Option<f64> {
+    match value {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+    .filter(|p: &f64| p.is_finite())
+}
 
 #[derive(Deserialize, Debug)]
 pub struct OwnedGame {
@@ -96,13 +145,13 @@ impl Steam {
 
     /// Talks to Steam directly with your own API key.
     pub fn new(key: String) -> Result<Self, String> {
-        Ok(Self { http: Self::client()?, key, server: None })
+        Ok(Self { http: Self::client()?, key, server: None, ahead: Mutex::default() })
     }
 
     /// Talks to Steam through the Completionist server (`base` = server address,
     /// `token` = your sign-in token). You need no key of your own.
     pub fn via_server(base: String, token: String) -> Result<Self, String> {
-        Ok(Self { http: Self::client()?, key: String::new(), server: Some((base, token)) })
+        Ok(Self { http: Self::client()?, key: String::new(), server: Some((base, token)), ahead: Mutex::default() })
     }
 
     /// True when the server is used (no own key).
@@ -110,9 +159,127 @@ impl Steam {
         self.server.is_some()
     }
 
+    /// How many jobs to do between two `prefetch` calls: through the server a few big
+    /// requests at a time (so progress still moves), with your own key all at once.
+    pub fn part_size(&self) -> usize {
+        if self.uses_server() { BATCH * 4 } else { usize::MAX }
+    }
+
+    /// Through the server: asks Steam these requests in a few big server requests (25 each)
+    /// and keeps the answers, so the `get` calls that follow are answered from memory. That
+    /// costs the server 25 times fewer function calls. With your own key it does nothing:
+    /// talking to Steam directly costs nobody anything.
+    fn prefetch(&self, path: &str, many: &[Vec<(&str, String)>]) {
+        let Some((base, token)) = &self.server else { return };
+        if NO_KEY_NEEDED.contains(&path) || many.is_empty() {
+            return;
+        }
+        let batches: Vec<&[Vec<(&str, String)>]> = many.chunks(BATCH).collect();
+        crate::pool::run_parallel(
+            &batches,
+            |batch| {
+                let calls: Vec<serde_json::Value> = batch
+                    .iter()
+                    .map(|params| {
+                        let map: serde_json::Map<String, serde_json::Value> =
+                            params.iter().map(|(k, v)| (k.to_string(), serde_json::Value::from(v.as_str()))).collect();
+                        serde_json::json!({ "path": path, "params": map })
+                    })
+                    .collect();
+                self.http
+                    .post(format!("{base}/steam"))
+                    .bearer_auth(token)
+                    .timeout(Duration::from_secs(120))
+                    .json(&serde_json::json!({ "calls": calls }))
+                    .send()
+            },
+            |i, answer| {
+                let keys = batches[i].iter().map(|params| {
+                    let pairs: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                    ahead_key(path, &pairs)
+                });
+                let Ok(resp) = answer else { return true }; // not reached: ask one by one later
+                let status = resp.status();
+                let from_server = resp.headers().contains_key("x-completionist-error");
+                let body = resp.text().unwrap_or_default();
+                let mut ahead = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
+                // The server's own "no" (signed out, blocked, daily limit, server full): the same
+                // for all. Other server errors (like an older server without batches): ask one by one.
+                if let Some(message) = crate::server::server_error(status, from_server, &body) {
+                    if matches!(status.as_u16(), 401 | 403 | 429) {
+                        for key in keys {
+                            ahead.insert(key, Err(message.clone()));
+                        }
+                    }
+                    return true;
+                }
+                if !status.is_success() {
+                    return true;
+                }
+                #[derive(Deserialize)]
+                struct Batch {
+                    #[serde(default)]
+                    results: Vec<Item>,
+                }
+                #[derive(Deserialize)]
+                struct Item {
+                    status: u16,
+                    #[serde(default)]
+                    body: serde_json::Value,
+                }
+                let Ok(parsed) = serde_json::from_str::<Batch>(&body) else { return true };
+                for (key, item) in keys.zip(parsed.results) {
+                    let Ok(code) = StatusCode::from_u16(item.status) else { continue };
+                    // Steam busy for this one: leave it out, `get` asks again (and waits).
+                    if code == StatusCode::TOO_MANY_REQUESTS || code.is_server_error() {
+                        continue;
+                    }
+                    let text = match item.body {
+                        serde_json::Value::String(s) => s,
+                        other => other.to_string(),
+                    };
+                    ahead.insert(key, Ok((code, text)));
+                }
+                true
+            },
+        );
+    }
+
+    /// Asks ahead (through the server) the achievements of these (player, game) pairs.
+    pub fn prefetch_player_achievements(&self, pairs: &[(&str, u32)]) {
+        if !self.uses_server() {
+            return;
+        }
+        let many: Vec<Vec<(&str, String)>> = pairs
+            .iter()
+            .map(|(steam_id, appid)| vec![("steamid", steam_id.to_string()), ("appid", appid.to_string())])
+            .collect();
+        self.prefetch(PLAYER_ACHIEVEMENTS, &many);
+    }
+
+    /// How many answers asked ahead are waiting to be used (for `cli server-test`).
+    pub fn asked_ahead(&self) -> usize {
+        self.ahead.lock().map(|a| a.len()).unwrap_or(0)
+    }
+
+    /// Asks ahead (through the server) the game lists of these players.
+    pub fn prefetch_owned_games(&self, steam_ids: &[&str]) {
+        if !self.uses_server() {
+            return;
+        }
+        let many: Vec<Vec<(&str, String)>> = steam_ids.iter().map(|id| owned_params(id)).collect();
+        self.prefetch(OWNED_GAMES, &many);
+    }
+
     /// Does a GET request. Tries again a few times when Steam is busy.
     /// Errors never contain the URL, because the URL contains the API key.
     fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<(StatusCode, String), String> {
+        if self.server.is_some() {
+            let asked = self.ahead.lock().unwrap_or_else(|e| e.into_inner()).remove(&ahead_key(path, params));
+            if let Some(answer) = asked {
+                return answer;
+            }
+        }
         let (url, token) = match &self.server {
             Some((base, token)) if !NO_KEY_NEEDED.contains(&path) => {
                 let mut all = vec![("path", path)];
@@ -455,15 +622,9 @@ impl Steam {
             #[serde(default)]
             games: Vec<OwnedGame>,
         }
-        let resp: Resp = self.get_json(
-            "/IPlayerService/GetOwnedGames/v1/",
-            &[
-                ("steamid", steam_id),
-                ("include_appinfo", "1"),
-                ("include_played_free_games", "1"),
-            ],
-            "your game list",
-        )?;
+        let params = owned_params(steam_id);
+        let pairs: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let resp: Resp = self.get_json(OWNED_GAMES, &pairs, "your game list")?;
         if resp.response.game_count.is_none() {
             return Err(PRIVATE_HELP.to_string());
         }
@@ -483,10 +644,13 @@ impl Steam {
             achievements: Option<Vec<RawAchievement>>,
         }
         let appid_text = appid.to_string();
-        let (status, body) = self.get(
-            "/ISteamUserStats/GetPlayerAchievements/v1/",
-            &[("steamid", steam_id), ("appid", &appid_text), ("l", "english")],
-        )?;
+        // Names and descriptions come from Steam's public list (`game_achievements`). Through
+        // the server we leave them out: the answer is 3 to 4 times smaller (server data limit).
+        let mut params = vec![("steamid", steam_id), ("appid", appid_text.as_str())];
+        if !self.uses_server() {
+            params.push(("l", "english"));
+        }
+        let (status, body) = self.get(PLAYER_ACHIEVEMENTS, &params)?;
         let Ok(resp) = serde_json::from_str::<Resp>(&body) else {
             return Err(format!("unexpected answer from Steam ({status})"));
         };
@@ -539,16 +703,76 @@ impl Steam {
             .achievementpercentages
             .achievements
             .into_iter()
-            .filter_map(|e| {
-                let pct = match &e.percent {
-                    serde_json::Value::Number(n) => n.as_f64(),
-                    serde_json::Value::String(s) => s.parse().ok(),
-                    _ => None,
+            .filter_map(|e| percent(&e.percent).map(|p| (e.name, p)))
+            .collect())
+    }
+
+    /// Every achievement of a game with its name, description (hidden ones too), icons and
+    /// how many players have it, in ONE request that needs no key (so never through the
+    /// server). Empty when Steam has no list for this game.
+    pub fn game_achievements(&self, appid: u32) -> Result<HashMap<String, GameAchievement>, String> {
+        #[derive(Deserialize)]
+        struct Resp {
+            #[serde(default)]
+            response: Inner,
+        }
+        #[derive(Deserialize, Default)]
+        struct Inner {
+            #[serde(default)]
+            achievements: Vec<Entry>,
+        }
+        #[derive(Deserialize)]
+        struct Entry {
+            internal_name: String,
+            #[serde(default)]
+            localized_name: String,
+            #[serde(default)]
+            localized_desc: String,
+            #[serde(default)]
+            icon: String,
+            #[serde(default)]
+            icon_gray: String,
+            #[serde(default)]
+            player_percent_unlocked: serde_json::Value,
+        }
+        let appid_text = appid.to_string();
+        let (status, body) = self.get(
+            "/IPlayerService/GetGameAchievements/v1/",
+            &[("appid", &appid_text), ("language", "english")],
+        )?;
+        if status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS {
+            return Ok(HashMap::new());
+        }
+        let resp: Resp = serde_json::from_str(&body)
+            .map_err(|_| format!("Steam gave an unexpected answer for the achievement list ({status})."))?;
+        let url = |file: &str| {
+            if file.is_empty() { String::new() } else { format!("{ACHIEVEMENT_ICONS}/{appid}/{file}") }
+        };
+        Ok(resp
+            .response
+            .achievements
+            .into_iter()
+            .map(|e| {
+                let a = GameAchievement {
+                    name: e.localized_name,
+                    description: e.localized_desc,
+                    icon: url(&e.icon),
+                    icon_gray: url(&e.icon_gray),
+                    percent: percent(&e.player_percent_unlocked),
                 };
-                pct.filter(|p: &f64| p.is_finite()).map(|p| (e.name, p))
+                (e.internal_name, a)
             })
             .collect())
     }
+}
+
+/// The parameters of GetOwnedGames (the same for a single request and for a batch).
+fn owned_params(steam_id: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("steamid", steam_id.to_string()),
+        ("include_appinfo", "1".into()),
+        ("include_played_free_games", "1".into()),
+    ]
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -706,6 +930,97 @@ Fix: open https://steamcommunity.com/my/edit/settings and set 'Friends List' to 
 pub const PRIVATE_HELP: &str = "Steam did not return your games. Your profile or game details are probably private.
 Fix: open https://steamcommunity.com/my/edit/settings and set both
 'My profile' and 'Game details' to Public. Then try again.";
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A tiny fake server: answers every POST /steam batch with one answer per call
+    /// (game 2 "busy", the rest 2 of 3 unlocked), and counts the requests.
+    fn fake_server() -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                seen.fetch_add(1, Ordering::SeqCst);
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                let results: Vec<serde_json::Value> = request["calls"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|c| {
+                        assert_eq!(c["path"], PLAYER_ACHIEVEMENTS);
+                        assert!(c["params"].get("l").is_none(), "no names through the server");
+                        if c["params"]["appid"] == "2" {
+                            serde_json::json!({ "status": 503, "body": "" })
+                        } else {
+                            serde_json::json!({ "status": 200, "body": { "playerstats": { "success": true, "achievements": [
+                                { "apiname": "A", "achieved": 1, "unlocktime": 5 },
+                                { "apiname": "B", "achieved": 1, "unlocktime": 6 },
+                                { "apiname": "C", "achieved": 0, "unlocktime": 0 }] } } })
+                        }
+                    })
+                    .collect();
+                let text = serde_json::json!({ "results": results }).to_string();
+                let answer = if first.starts_with("POST /steam ") {
+                    format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}", text.len())
+                } else {
+                    "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string()
+                };
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (base, count)
+    }
+
+    #[test]
+    fn batches_answer_later_requests() {
+        let (base, count) = fake_server();
+        let steam = Steam::via_server(base, "token".into()).unwrap();
+        let pairs: Vec<(&str, u32)> = (1..=30).map(|a| ("76561198000000001", a)).collect();
+        steam.prefetch_player_achievements(&pairs);
+        assert_eq!(count.load(Ordering::SeqCst), 2, "30 games = 2 server requests");
+        assert_eq!(steam.asked_ahead(), 29, "the busy one is left out");
+        match steam.player_achievements("76561198000000001", 7).unwrap() {
+            PlayerAchievements::List(list) => assert_eq!(list.iter().filter(|a| a.achieved == 1).count(), 2),
+            _ => panic!("expected a list"),
+        }
+        assert_eq!(count.load(Ordering::SeqCst), 2, "answered from memory, no new request");
+        assert_eq!(steam.asked_ahead(), 28, "each answer is used once");
+    }
+
+    #[test]
+    fn own_key_asks_nothing_ahead() {
+        let steam = Steam::new("x".into()).unwrap();
+        steam.prefetch_player_achievements(&[("76561198000000001", 1)]);
+        assert_eq!(steam.asked_ahead(), 0);
+        assert_eq!(steam.part_size(), usize::MAX);
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -4,7 +4,7 @@
 // The password is only ever typed on steamcommunity.com; it never reaches the app or here.
 
 import {
-  blockedMessage, checkSetup, CREATORS, db, json, makeToken, serve, ServerError, STEAM_ID, steamGet,
+  blockedMessage, checkSetup, CREATORS, db, json, makeToken, newPlayerCutoff, serve, ServerError, STEAM_ID, steamGet,
 } from "../_shared/common.ts";
 
 const STEAM_LOGIN = "https://steamcommunity.com/openid/login";
@@ -65,6 +65,17 @@ serve(async (req) => {
   // A blocked account gets no new sign-in (the creator can never be blocked).
   const { data: known } = await database.from("players").select("blocked, block_note").eq("steam_id", steamId).maybeSingle();
   if (known?.blocked && !CREATORS.has(steamId)) throw new ServerError(403, blockedMessage(String(known.block_note ?? "")));
+
+  // A very busy day: a new account's first load costs hundreds of Steam requests, so new
+  // accounts wait until tomorrow and the players who are already here keep working.
+  if (!known && !CREATORS.has(steamId)) {
+    const { data: today } = await database.rpc("steam_today");
+    if (Number(today ?? 0) > newPlayerCutoff()) {
+      throw new ServerError(503,
+        "Lots of new players today: the Completionist server can't take new accounts until tomorrow. " +
+        "You can start right now without an account: choose \"No account: use your own Steam key\".");
+    }
+  }
 
   // Name and picture (nice to have; sign-in still works without them).
   let name = "", avatar = "";

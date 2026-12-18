@@ -113,12 +113,16 @@ pub struct GhRelease {
     pub prerelease: bool,
     #[serde(default)]
     pub assets: Vec<GhAsset>,
+    #[serde(default)]
+    pub published_at: String,
 }
 
 #[derive(Deserialize, Debug)]
 pub struct GhAsset {
     pub name: String,
     pub browser_download_url: String,
+    #[serde(default)]
+    pub download_count: u64,
 }
 
 /// The newest release that has an update file (latest.json). Beta (pre-release)
@@ -162,6 +166,40 @@ fn releases() -> Result<Vec<GhRelease>, String> {
         .map_err(|e| format!("Could not ask GitHub for versions: {}", e.without_url()))?
         .json()
         .map_err(|e| format!("GitHub gave an unexpected answer: {}", e.without_url()))
+}
+
+/// Downloads of one version on GitHub (the admin panel's "Downloads", no server needed).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Downloads {
+    pub version: String,
+    pub beta: bool,
+    pub published: String,
+    /// Installer downloads: new installs AND automatic updates (the updater downloads it too).
+    pub installers: u64,
+    /// Downloads of latest.json: every app start checks for updates once, so about the
+    /// number of times the app was opened while this was the newest version of its channel.
+    pub checks: u64,
+}
+
+/// Downloads per version (newest 30 releases), from GitHub's public numbers.
+pub fn downloads() -> Result<Vec<Downloads>, String> {
+    Ok(releases()?
+        .into_iter()
+        .filter(|r| !r.draft)
+        .map(|r| {
+            let count = |pick: &dyn Fn(&str) -> bool| -> u64 {
+                r.assets.iter().filter(|a| pick(&a.name)).map(|a| a.download_count).sum()
+            };
+            Downloads {
+                version: r.tag_name.trim_start_matches('v').to_string(),
+                beta: r.prerelease,
+                published: r.published_at.clone(),
+                installers: count(&|n| n.ends_with("-setup.exe")),
+                checks: count(&|n| n == "latest.json"),
+            }
+        })
+        .collect())
 }
 
 /// True when GitHub has no version yet for this channel (used to explain a failed update check).
@@ -218,8 +256,9 @@ mod tests {
             tag_name: tag.into(),
             draft: false,
             prerelease: pre,
+            published_at: String::new(),
             assets: if has_json {
-                vec![GhAsset { name: "latest.json".into(), browser_download_url: format!("https://x/{tag}/latest.json") }]
+                vec![GhAsset { name: "latest.json".into(), browser_download_url: format!("https://x/{tag}/latest.json"), download_count: 0 }]
             } else {
                 Vec::new()
             },

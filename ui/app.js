@@ -301,7 +301,7 @@ $("termsCheck").onchange = async e => {
 $("btnTermsLink").onclick = e => { e.preventDefault(); window.Legal.open("terms"); };
 $("btnPrivacyLink").onclick = e => { e.preventDefault(); window.Legal.open("privacy"); };
 $("btnLegalSetup").onclick = () => window.Legal.open("privacy");
-$("btnShowLink").onclick = () => { $("linkRow").hidden = false; $("profileLink").focus(); };
+$("btnShowLink").onclick = () => { $("linkRow").hidden = false; $("linkHelp").hidden = false; $("profileLink").focus(); };
 $("btnSaveLink").onclick = async () => {
   try {
     await call("use_profile_link", { link: $("profileLink").value });

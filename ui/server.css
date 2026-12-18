@@ -231,6 +231,8 @@ dialog.shot-dlg img { display: block; max-width: 94vw; max-height: 90vh; border-
 .attention > .ic { width: 18px; height: 18px; color: var(--warn); }
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
 @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+.kpis.small-kpis { grid-template-columns: repeat(2, 1fr); margin: 4px 0 12px; }
+.facts + .panel { margin-top: 16px; }
 .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 16px 18px; }
 .kpi-label { color: var(--muted); font-size: 13px; }
 /* Big standalone numbers: normal (not equal-width) digits. */

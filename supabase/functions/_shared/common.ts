@@ -6,6 +6,8 @@
 //   IGDB_CLIENT_ID      Twitch developer app (for game lengths from IGDB)
 //   IGDB_CLIENT_SECRET
 //   DAILY_LIMIT         optional: Steam calls per player per day (default 10000)
+//   SERVER_BUDGET       optional: Steam calls for the whole server per day (default 90000)
+//   NEW_PLAYER_CUTOFF   optional: above this many calls today, no new accounts (default 60000)
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are given to every function by Supabase itself.
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -23,8 +25,25 @@ export const rank = (role: string): number => RANKS[role] ?? 0;
 
 /** Steam allows 100,000 calls a day for the whole key; one player may use this many a day. */
 export function dailyLimit(): number {
-  const n = Number(Deno.env.get("DAILY_LIMIT") ?? "");
-  return Number.isFinite(n) && n > 0 ? n : 10000;
+  return numberEnv("DAILY_LIMIT", 10000);
+}
+
+/** Steam calls the whole server may make a day (a little under Steam's 100,000 per key). */
+export function serverBudget(): number {
+  return numberEnv("SERVER_BUDGET", 90000);
+}
+
+/**
+ * Above this many Steam calls today, NEW players can't sign in until tomorrow (their first
+ * load costs hundreds of calls); players who already have an account keep working.
+ */
+export function newPlayerCutoff(): number {
+  return numberEnv("NEW_PLAYER_CUTOFF", 60000);
+}
+
+function numberEnv(name: string, fallback: number): number {
+  const n = Number(Deno.env.get(name) ?? "");
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 /** Database access with full rights. Only ever used inside these functions. */
@@ -245,10 +264,10 @@ export async function requirePlayer(req: Request): Promise<string> {
 }
 
 /** Calls the Steam Web API with the server's key. Returns Steam's own answer. */
-export async function steamGet(path: string, params: URLSearchParams): Promise<Response> {
+export async function steamGet(path: string, params: URLSearchParams, signal?: AbortSignal): Promise<Response> {
   const url = new URL(`https://api.steampowered.com${path}`);
   for (const [k, v] of params) url.searchParams.append(k, v);
   url.searchParams.set("key", env("STEAM_API_KEY"));
   // Never log or return this URL: it contains the key.
-  return await fetch(url, { headers: { "user-agent": "completionist-server" } });
+  return await fetch(url, { headers: { "user-agent": "completionist-server" }, signal });
 }
