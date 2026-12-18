@@ -2,7 +2,7 @@
 //! private profile are shown as "private" and skipped.
 
 use crate::pool::run_parallel;
-use crate::steam::{PlayerAchievements, Steam};
+use crate::steam::{OwnedGame, PRIVATE_HELP, PlayerAchievements, Steam};
 use crate::store::{self, Library};
 use crate::sync::now;
 use serde::{Deserialize, Serialize};
@@ -134,24 +134,17 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
         |p| steam.owned_games(&p.steamid),
         |i, owned| {
             let p = &players[i];
-            let progress = old.remove(&p.steamid).map(|f| f.progress).unwrap_or_default();
-            let private = owned.is_err();
-            let mut owned = owned.unwrap_or_default();
-            owned.sort_by_key(|g| std::cmp::Reverse(g.playtime_forever));
+            let before = old.remove(&p.steamid);
+            let (private, recent_minutes, top, games) = games_from(owned, before.as_ref());
             friends[i] = Some(Friend {
                 steam_id: p.steamid.clone(),
                 name: p.personaname.clone(),
                 avatar: p.avatarfull.clone(),
                 private,
-                recent_minutes: owned.iter().map(|g| g.playtime_2weeks).sum(),
-                top: owned
-                    .iter()
-                    .filter(|g| g.playtime_forever > 0)
-                    .take(5)
-                    .map(|g| TopGame { appid: g.appid, name: g.name.clone(), minutes: g.playtime_forever })
-                    .collect(),
-                games: owned.into_iter().map(|g| (g.appid, g.playtime_forever)).collect(),
-                progress,
+                recent_minutes,
+                top,
+                games,
+                progress: before.map(|f| f.progress).unwrap_or_default(),
                 state: p.personastate,
                 playing: p.gameextrainfo.clone().unwrap_or_default(),
                 last_online: p.lastlogoff.unwrap_or(0),
@@ -167,6 +160,32 @@ pub fn refresh(steam: &Steam, my_id: &str, on_progress: &mut dyn FnMut(usize, us
     let data = FriendsData { owner: my_id.to_string(), synced_at: t, status_at: t, friends };
     save(&data)?;
     Ok(data)
+}
+
+/// A friend's games from Steam's answer: (private, minutes in the last 2 weeks, most played,
+/// all games). When Steam could not be asked now (no internet, Steam busy), the games we had
+/// stay: that is no reason to show a friend as private for 6 hours.
+fn games_from(owned: Result<Vec<OwnedGame>, String>, before: Option<&Friend>) -> (bool, u64, Vec<TopGame>, Vec<(u32, u64)>) {
+    let mut owned = match owned {
+        Ok(list) => list,
+        Err(e) if e == PRIVATE_HELP => return (true, 0, Vec::new(), Vec::new()),
+        Err(_) => {
+            return match before {
+                Some(f) => (f.private, f.recent_minutes, f.top.clone(), f.games.clone()),
+                None => (true, 0, Vec::new(), Vec::new()),
+            };
+        }
+    };
+    owned.sort_by_key(|g| std::cmp::Reverse(g.playtime_forever));
+    let recent = owned.iter().map(|g| g.playtime_2weeks).sum();
+    let top = owned
+        .iter()
+        .filter(|g| g.playtime_forever > 0)
+        .take(5)
+        .map(|g| TopGame { appid: g.appid, name: g.name.clone(), minutes: g.playtime_forever })
+        .collect();
+    let games = owned.into_iter().map(|g| (g.appid, g.playtime_forever)).collect();
+    (false, recent, top, games)
 }
 
 /// Only the online status, names and avatars (1 request per 100 friends): quick.
@@ -195,7 +214,7 @@ fn load_progress(steam: &Steam, data: &mut FriendsData, pairs: Vec<(usize, u32)>
     let t = now();
     let todo: Vec<(usize, u32, String)> = pairs
         .into_iter()
-        .filter(|&(fi, appid)| data.friends[fi].progress.get(&appid).is_none_or(|p| t - p.checked_at > FRESH_FOR))
+        .filter(|&(fi, appid)| data.friends[fi].progress.get(&appid).is_none_or(|p| t.saturating_sub(p.checked_at) > FRESH_FOR))
         .map(|(fi, appid)| (fi, appid, data.friends[fi].steam_id.clone()))
         .collect();
     let total = todo.len();
@@ -289,4 +308,36 @@ pub fn compare(
         })
         .collect();
     Ok((friend, rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hiccup_does_not_make_a_friend_private() {
+        let before = Friend {
+            steam_id: "1".into(),
+            name: "A".into(),
+            avatar: String::new(),
+            private: false,
+            games: vec![(10, 600)],
+            progress: BTreeMap::new(),
+            state: 0,
+            playing: String::new(),
+            last_online: 0,
+            recent_minutes: 30,
+            top: vec![TopGame { appid: 10, name: "Ten".into(), minutes: 600 }],
+        };
+        // No internet or Steam busy: what we had stays.
+        let (private, recent, top, games) = games_from(Err("Could not reach Steam.".into()), Some(&before));
+        assert!(!private);
+        assert_eq!((recent, top.len(), games), (30, 1, vec![(10, 600)]));
+        // Steam says their game details are private: no games.
+        let (private, _, _, games) = games_from(Err(PRIVATE_HELP.into()), Some(&before));
+        assert!(private && games.is_empty());
+        // Their list loaded: the new list counts.
+        let (private, recent, _, games) = games_from(Ok(Vec::new()), Some(&before));
+        assert!(!private && recent == 0 && games.is_empty());
+    }
 }

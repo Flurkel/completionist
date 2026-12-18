@@ -10,8 +10,8 @@ use crate::win;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -215,12 +215,21 @@ fn read_json<T: for<'de> Deserialize<'de>>(name: &str) -> Result<Option<T>, Stri
 
 fn write_json<T: Serialize>(name: &str, value: &T) -> Result<(), String> {
     fs::create_dir_all(data_dir()).map_err(|e| format!("Could not create the data folder: {e}"))?;
-    let path = data_file(name);
+    write_json_file(&data_file(name), value)
+}
+
+/// One file save at a time. The window can ask for two things at once (like friends.json from
+/// the Friends tab and from a game window): both would write the same temporary file, and the
+/// saved file could end up as a broken mix of the two.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn write_json_file<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let _one_at_a_time = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     // Write to a temporary file first, so a crash never leaves a half-written file.
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+    fs::rename(&tmp, path).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
     Ok(())
 }
 
@@ -489,22 +498,44 @@ pub fn scrub(text: &str) -> String {
 
 /// Adds one line (time + message) to the error log. Old lines go when it gets big.
 pub fn log_error(message: &str, now: u64) -> Result<(), String> {
+    fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
+    append_log(&data_file(LOG_FILE), message, now)
+}
+
+/// One log line at a time (two at once could lose one). The crash hook logs too, so this never
+/// waits forever: if the log is busy for half a second, the line is skipped.
+static LOGGING: Mutex<()> = Mutex::new(());
+
+fn append_log(path: &Path, message: &str, now: u64) -> Result<(), String> {
     let line: String = scrub(message).replace(['\r', '\n'], " ").chars().take(600).collect();
     if line.trim().is_empty() {
         return Ok(());
     }
-    fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
-    let path = data_file(LOG_FILE);
-    let mut text = fs::read_to_string(&path).unwrap_or_default();
+    let mut guard = None;
+    for _ in 0..50 {
+        match LOGGING.try_lock() {
+            Ok(g) => guard = Some(g),
+            Err(std::sync::TryLockError::Poisoned(e)) => guard = Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+        }
+        break;
+    }
+    let Some(_one_at_a_time) = guard else { return Ok(()) };
+    let mut text = fs::read_to_string(path).unwrap_or_default();
     if text.len() > LOG_MAX_BYTES {
+        // Keep the newest half, from the start of a line. Look for the line break in the bytes:
+        // cutting the text in the middle of a letter like "→" or "é" would crash the app.
         let cut = text.len() - LOG_MAX_BYTES / 2;
-        let from = text[cut..].find('\n').map_or(text.len(), |i| cut + i + 1);
+        let from = text.as_bytes()[cut..].iter().position(|&b| b == b'\n').map_or(text.len(), |i| cut + i + 1);
         text = text[from..].to_string();
     }
     let (y, m, d) = crate::text::civil_from_days((now / 86_400) as i64);
     let secs = now % 86_400;
     text.push_str(&format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC  {line}\n", secs / 3600, secs % 3600 / 60));
-    fs::write(&path, text).map_err(|e| e.to_string())
+    fs::write(path, text).map_err(|e| e.to_string())
 }
 
 /// The newest lines of the error log (oldest first).
@@ -651,5 +682,74 @@ mod tests {
     fn old_length_fields_are_ignored() {
         let l: Lengths = serde_json::from_str(r#"{"10":{"name":"A","hours":4.5,"source":"igdb","count":7}}"#).unwrap();
         assert_eq!(l[&10], LengthEntry { name: "A".into(), hours: 4.5 });
+    }
+
+    /// A file in the system's temp folder that is removed again after the test.
+    struct TempFile(PathBuf);
+    impl TempFile {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("completionist-test-{}-{name}", std::process::id()));
+            let _ = fs::remove_file(&path);
+            TempFile(path)
+        }
+    }
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+            let _ = fs::remove_file(self.0.with_extension("json.tmp"));
+        }
+    }
+
+    #[test]
+    fn full_error_log_with_odd_letters_is_cut_safely() {
+        // A big log full of letters that take more than one byte ("→", "é"). Cutting it used to
+        // land in the middle of such a letter, and the app crashed on the next error.
+        let file = TempFile::new("errors.log");
+        let line = "2026-12-18 12:00 UTC  Could not load Pokémon → “Café” game ✓\n";
+        let big: String = line.repeat(LOG_MAX_BYTES / line.len() + 50);
+        for extra in 0..line.len() {
+            // A last line one byte longer each time moves the cut point through every byte of a
+            // line, so it surely lands inside a letter.
+            fs::write(&file.0, format!("{big}{}\n", "x".repeat(extra))).unwrap();
+            append_log(&file.0, "New error → here", 86_400).unwrap();
+            let text = fs::read_to_string(&file.0).unwrap();
+            assert!(text.len() <= LOG_MAX_BYTES / 2 + 100, "the oldest half is gone");
+            assert!(text.starts_with("2026-12-18"), "it starts at the beginning of a line");
+            assert!(text.ends_with("1970-01-02 00:00 UTC  New error → here\n"));
+        }
+    }
+
+    #[test]
+    fn error_log_skips_empty_lines_and_hides_keys() {
+        let file = TempFile::new("errors2.log");
+        append_log(&file.0, "  \r\n ", 0).unwrap();
+        assert!(!file.0.exists(), "nothing to write");
+        append_log(&file.0, "bad\nkey 0123456789ABCDEF0123456789abcdef", 0).unwrap();
+        assert_eq!(fs::read_to_string(&file.0).unwrap(), "1970-01-01 00:00 UTC  bad key [key]\n");
+    }
+
+    #[test]
+    fn saving_from_two_places_at_once_keeps_the_file_whole() {
+        let file = TempFile::new("same.json");
+        let size = |n: usize| 500 + n * 300;
+        let threads: Vec<_> = (0..8)
+            .map(|n| {
+                let path = file.0.clone();
+                std::thread::spawn(move || {
+                    // Every thread saves a different length: a mix of two saves is broken JSON.
+                    let value: Vec<String> = (0..size(n)).map(|i| format!("thread {n} item {i}")).collect();
+                    for _ in 0..5 {
+                        write_json_file(&path, &value).expect("every save works");
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let saved: Vec<String> = serde_json::from_str(&fs::read_to_string(&file.0).unwrap()).expect("whole JSON");
+        let n: usize = saved[0].split(' ').nth(1).unwrap().parse().unwrap();
+        assert_eq!(saved.len(), size(n));
+        assert!(saved.iter().all(|s| s.starts_with(&format!("thread {n} "))), "one save, not two mixed");
     }
 }

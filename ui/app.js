@@ -229,7 +229,10 @@ async function start() {
   // Set up before the terms existed: ask once (legal.js).
   const askTerms = () => { if (s.hasProfile && !s.termsAccepted) window.Legal.gate(s.termsOld).then(ok => { if (ok) setup.termsAccepted = true; }); };
   if (s.hasProfile && s.hasKey && s.hasLibrary) {
-    const d = await call("get_dashboard");
+    // A broken data file makes this fail: then the setup screen shows (with the message)
+    // instead of an empty window.
+    let d = null;
+    try { d = await call("get_dashboard"); } catch { /* message already shown */ }
     if (d) {
       setData(d);
       show("main");

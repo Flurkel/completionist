@@ -531,7 +531,10 @@ tbody tr:hover td { background: var(--row-hover); }
 tbody tr:last-child td { border-bottom: none; }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td .bar { width: 110px; display: inline-block; vertical-align: middle; margin: 0 10px 0 0; }
-td.game-name { font-weight: 600; max-width: 380px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The name column gets the room that is left (long names end in "…"), so the table never gets
+   wider than the window. It used to take 380px always: a sideways scrollbar below ~1420px. */
+td.game-name { font-weight: 600; width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1000px) { th, td { padding: 10px 10px; } }
 .star { color: var(--gold); margin-left: 6px; }
 .rare { color: var(--bad); }
 

@@ -12,6 +12,31 @@
 //   menu:   true = open the profile menu first
 window.CHANGELOG = [
   {
+    version: "0.5.0-beta.8",
+    date: "2026-12-18",
+    title: "Bug fixes from a big check-up",
+    changes: [
+      // ---------- Fixed ----------
+      { id: "fix-private-refresh", type: "fixed", title: "Refresh no longer says your profile is private",
+        text: "If you marked some games as private on Steam, a refresh where nothing else changed could say your whole profile was private. Now the app checks one game that loaded before, and only leaves out the private games." },
+      { id: "fix-log-crash", type: "fixed", title: "No more crash when the error log is full",
+        text: "When the error log on your computer was full (64 KB), the next error could close the app, for example when a game name like \"Pokémon\" was in it." },
+      { id: "fix-two-saves", type: "fixed", title: "\"Could not save\" when two things saved at once",
+        text: "When two parts of the app saved the same file at the same moment (like your friends from the Friends tab and from a game window), one of them could fail. Now they wait for each other." },
+      { id: "fix-blank-start", type: "fixed", title: "No more empty window",
+        text: "If one of the app's files on your computer was broken, the window stayed empty at start. Now you see the first screen with the error message." },
+      { id: "fix-friends-hiccup", type: "fixed", title: "Friends no longer look private after a hiccup",
+        text: "When Steam was busy or the internet dropped for a moment while loading your friends, some of them showed as private, with no games, for 6 hours. Now their games from last time stay." },
+      { id: "fix-long-guess", type: "fixed", title: "Better guesses for games with thousands of hours",
+        text: "Games you played for thousands of hours got a guess that was far too short (even \"0.5 hours left\"), so the Plan put them on today. Now they get a real guess (at most 5000 hours left)." },
+      { id: "fix-setup-key", type: "fixed", title: "Key saved in Settings on the first screen",
+        text: "If you saved your Steam key in Settings (the gear on the first screen), step 2 didn't show that it was done. Now it does." },
+      // ---------- Known problems ----------
+      { id: "friends-old-games", type: "problem", title: "Friends' games can be from last time",
+        text: "After such a hiccup, a friend shows the games from the last time they loaded, until the next refresh of the Friends tab." },
+    ],
+  },
+  {
     version: "0.5.0-beta.7",
     date: "2026-12-18",
     title: "Smarter on your own computer",
@@ -373,8 +398,7 @@ window.CHANGELOG = [
         text: "In Settings (the gear button) → App: start the app with Windows (minimized), and check for updates.",
         tour: { target: "#btnSettings" } },
       { id: "logo", type: "changed", title: "New logo",
-        text: "A mountain with a gold flag at the top: your road to 100%.",
-        tour: { target: ".topbar .brand" } },
+        text: "A mountain with a gold flag at the top: your road to 100%." },
       { id: "installer", type: "better", title: "Real installer",
         text: "The app can be installed with a normal setup file, and updates itself." },
       { id: "friends-private", type: "problem", title: "Friends needs a public friends list",

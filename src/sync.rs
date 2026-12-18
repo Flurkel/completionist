@@ -115,6 +115,17 @@ pub fn run(
         }
     }
 
+    // Up to 3 games that loaded before and are not asked again now. If every game we ask says
+    // "not public", these tell if the whole profile is private or only those games.
+    let asked: HashSet<usize> = jobs.iter().map(|j| j.index).collect();
+    let witnesses: Vec<u32> = games
+        .iter()
+        .enumerate()
+        .filter(|(i, g)| !asked.contains(i) && g.achievements.as_ref().is_some_and(|a| !a.is_empty()))
+        .map(|(_, g)| g.appid)
+        .take(3)
+        .collect();
+
     let total = jobs.len();
     on_event(SyncEvent::Status(if total == 0 {
         format!("Found {} games. Nothing changed since last time.", games.len())
@@ -150,7 +161,7 @@ pub fn run(
                 // Only when EVERY game says so is the whole profile private.
                 Outcome::Private => {
                     private_games.insert(index);
-                    if loaded == 0 && private_games.len() >= 25 {
+                    if witnesses.is_empty() && loaded == 0 && private_games.len() >= 25 {
                         private = true;
                         return false; // stop: the whole profile is private
                     }
@@ -163,11 +174,10 @@ pub fn run(
             true
         },
     );
-    if total > 0 && loaded == 0 && private_games.len() == total {
-        private = true;
-    }
-
-    if private {
+    let still_public = || {
+        witnesses.iter().any(|&appid| matches!(steam.player_achievements(&steam_id, appid), Ok(PlayerAchievements::List(_))))
+    };
+    if private || whole_profile_private(total, loaded, private_games.len(), still_public) {
         return Err(PRIVATE_HELP.to_string());
     }
     if !private_games.is_empty() {
@@ -185,6 +195,14 @@ pub fn run(
     let library = Library { steam_id, synced_at: now(), persona, avatar, country, games };
     store::save_library(&library)?;
     Ok(SyncSummary { library, private_left_out: private_games.len(), failed })
+}
+
+/// Is the whole profile private? Only when every game we asked says "not public" and the games
+/// that loaded before don't load anymore either (`still_public` asks Steam, only when needed).
+/// Games the player marked as private say "not public" too, even on a public profile: when
+/// nothing else changed, those are the only games asked, and that is no reason for an error.
+fn whole_profile_private(asked: usize, loaded: usize, private: usize, still_public: impl FnOnce() -> bool) -> bool {
+    asked > 0 && loaded == 0 && private == asked && !still_public()
 }
 
 fn fetch_game(
@@ -277,4 +295,25 @@ fn older_info(steam: &Steam, appid: u32, have_icons: bool) -> (HashMap<String, G
         Err(_) => false,
     };
     (info, rarity_loaded, schema_loaded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_games_alone_do_not_make_the_profile_private() {
+        // Nothing changed since last time: only the games marked as private are asked, and all
+        // of them say "not public". A game that loaded before still loads: no error.
+        assert!(!whole_profile_private(3, 0, 3, || true));
+        // The profile really became private: the game that loaded before says "not public" too.
+        assert!(whole_profile_private(3, 0, 3, || false));
+        // First sync of a private profile: no game loaded before, every game says "not public".
+        assert!(whole_profile_private(40, 0, 40, || false));
+        // Some games loaded, some failed, or nothing was asked: never private, and Steam is not
+        // asked again.
+        assert!(!whole_profile_private(10, 7, 3, || panic!("no need to ask")));
+        assert!(!whole_profile_private(5, 0, 3, || panic!("no need to ask")));
+        assert!(!whole_profile_private(0, 0, 0, || panic!("no need to ask")));
+    }
 }

@@ -55,12 +55,13 @@ question every completionist has: **which game can I get to 100% next, and when?
 | **Game details** | Missing achievements, easiest first, with their rarity and XP. Guide buttons (YouTube / Google) for every achievement, which friends own the game, and a Play button that starts it in Steam. |
 | **Difficulty 1-10** | For every game, from how rare its hardest achievement is (plus a little extra for a long grind). |
 | **Plan** | Click how many hours you play on weekdays and in the weekend. You get your week, day by day, and the date each game reaches 100%. Mark a game "Play first" or "Not now". |
-| **Game lengths** | Type in how long a game takes to 100% ("Look up" opens HowLongToBeat to help you guess), and the Plan shows the day you get there. |
+| **Game lengths** | How long a game takes to 100%: your own time comes first (quick buttons from 5 to 100 hours, and "Look up" opens HowLongToBeat to help you guess). Without it, the app uses the playtime of friends who got 100%, or a guess from how fast you are going. The Plan shows the day you get there. |
 | **Goals** | "Unlock 30 achievements this month" or "100% this game", with a new game as a reward. |
 | **Friends** | What your friends play, compare achievements, open their profile, and find multiplayer games you **all** own ("Play together"). |
 | **Discover** | Games like the ones you love, with achievements and good reviews. Also free games, and games you own but never played. |
 | **Profiles** | Look up any Steam player by profile link and see their games and completion. |
 | **Help & feedback** | Write a bug report, an idea or a question in the app. It opens a GitHub issue with everything filled in (and your app version), so you only press Submit. |
+| **Your data** | Refreshes by itself (every 15, 30 or 60 minutes, and right after you stop playing). Without internet you still see your saved data. Save a backup of your goals, choices and game times, and restore it later or on another PC. |
 | **Beta versions** | Want new things first? Settings → App → **Beta versions too**. Switch back any time. |
 | **Your look** | Black, Slate, Midnight, Steam blue and Light themes, accent color, background picture, text size and compact mode. Search everything with Ctrl+K. Mouse back/forward buttons work everywhere. |
 
@@ -130,8 +131,10 @@ From the share of players who have the rarest achievement: 100% of players → 1
 Games with very many achievements get a small extra for the grind.
 
 **Where do the game lengths come from?**
-From you. Steam doesn't know how long games take, so you type in your own guess in the game window ("Look up" opens
-HowLongToBeat to help). The Plan tab lists the games that don't have a time yet.
+Steam doesn't know how long games take. Your own time always comes first: type it in the game window, or click one of
+the quick buttons (5 to 100 hours; "Look up" opens HowLongToBeat to help). Without your own time, the app uses the
+playtime of friends who got the game to 100%, or makes a guess from your playtime and the achievements you still need.
+Guesses are marked as guesses. The Plan tab lists the games that don't have a time yet.
 
 **How do levels and XP work?**
 Every achievement gives XP by how rare it is: Common (50% of players or more) 10 XP, Uncommon 20, Rare 40,
@@ -157,11 +160,14 @@ You need [Rust](https://rustup.rs/) and Windows (the app uses WebView2, which is
 ```powershell
 git clone https://github.com/Flurkel/completionist.git
 cd completionist
-cargo run                 # start the app (debug build)
-cargo test                # run the tests
-cargo install tauri-cli   # once, for the installer
-cargo tauri build         # installer in target\release\bundle\nsis
+cargo run                                  # start the app (debug build)
+cargo test                                 # run the tests
+cargo build --release --bin completionist  # the app: target\release\completionist.exe
 ```
+
+The installer (`cargo install tauri-cli` once, then `cargo tauri build`) also signs the update files with the maker's
+private key, so on your own PC it stops with an error about `TAURI_SIGNING_PRIVATE_KEY`. To make an installer for
+yourself, first set `"createUpdaterArtifacts": false` in `tauri.conf.json`.
 
 How the code is organised:
 

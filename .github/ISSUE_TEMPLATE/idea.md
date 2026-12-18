@@ -1,7 +1,7 @@
 ---
 name: Idea
 about: Something new or better for the app
-labels: idea
+labels: enhancement
 ---
 
 **What would you like?**

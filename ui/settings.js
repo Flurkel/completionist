@@ -508,6 +508,8 @@
       // The "key broken" bar was showing: load again with the new key.
       const bar = document.getElementById("keyBar");
       if (bar && !bar.hidden) { bar.hidden = true; if (typeof runSync === "function") runSync(false, false); }
+      // Saved from the setup screen (its gear button): step 2 is done now (app.js).
+      if (typeof setup === "object" && setup && typeof renderSetup === "function") { setup.hasKey = true; renderSetup(); }
     } catch (err) {
       setKeyMsg(String(err), true);
     }

@@ -194,10 +194,11 @@ pub fn guess_hours(game: &Game) -> Option<(f64, f64)> {
         return None;
     }
     let still_needed = game.counted().filter(|a| !a.unlocked).count() as f64;
-    let left = (played / (done / all) - played).max(still_needed / 6.0);
-    let total = (played + left).min(5000.0);
+    // At most 5000 hours LEFT. (Capping the total instead gave "0.5 h left" for games
+    // played more than 5000 hours.)
+    let left = (played / (done / all) - played).max(still_needed / 6.0).min(5000.0);
     let round = |h: f64| (h * 2.0).round() / 2.0;
-    Some((round(total).max(0.5), round(total - played).max(0.5)))
+    Some((round(played + left).max(0.5), round(left).max(0.5)))
 }
 
 /// Unfinished games without a time to 100% (`known` says which have one): started games first
@@ -350,6 +351,10 @@ mod tests {
         let mut list = vec![(50.0, true); 30];
         list.extend(vec![(50.0, false); 10]);
         assert_eq!(guess_hours(&with_time(60, &list)), Some((2.5, 1.5)));
+        // Played 10,000 hours, half done: still a long way to go, not "0.5 h left".
+        let long = [(50.0, true), (50.0, true), (50.0, false), (50.0, false)];
+        assert_eq!(guess_hours(&with_time(600_000, &long)), Some((15000.0, 5000.0)));
+        assert_eq!(guess_hours(&with_time(240_000, &long)), Some((8000.0, 4000.0)));
         // Too little to go on: under an hour, or nothing done yet.
         assert_eq!(guess_hours(&with_time(30, &[(50.0, true), (50.0, true), (50.0, false)])), None);
         assert_eq!(guess_hours(&with_time(600, &[(50.0, false), (50.0, false)])), None);
